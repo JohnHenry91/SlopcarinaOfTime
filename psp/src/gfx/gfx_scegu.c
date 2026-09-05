@@ -33,6 +33,84 @@
 
 static void *sFbp0;
 static void *sFbp1;
+/* Welcher der beiden Puffer gerade das Ziel ist. Steht hier oben statt bei
+ * gfx_scegu_end_frame, weil der Pausenhintergrund ihn schon in
+ * gfx_scegu_start_frame braucht. */
+static int sDrawBufferIsFbp0 = 1;
+
+/* --- Pausenhintergrund ------------------------------------------------------
+ *
+ * Das Pausenmenue zeichnet ueber ein Standbild der Spielszene. Auf dem N64
+ * macht das PreRender.c: es kopiert den Framebuffer per RDP in einen
+ * Sicherungspuffer, laesst die Software-AA- und Divot-Filter darueber laufen
+ * und blittet ihn zurueck. Dieser Port hat kein Render-to-Texture, und
+ * G_SETCIMG merkt sich hier (wie in z2442) nur die Adresse -- die
+ * Kopier-Rechtecke aus PreRender.c wuerden also auf den BILDSCHIRM gehen statt
+ * in den Sicherungspuffer. PreRender.c mitzubauen ergaebe sichtbaren Muell,
+ * nicht ein Standbild.
+ *
+ * Stattdessen macht es der Renderer selbst, wie in reference/oot-psp-z2442:
+ * einmal das fertige Bild wegsichern, und solange pausiert ist, jeden Frame
+ * zurueckkopieren statt den Farbpuffer zu loeschen.
+ *
+ * Kopiert wird mit sceGuCopyImage, NICHT mit memcpy: der Sicherungspuffer
+ * liegt im Hauptspeicher, der Framebuffer im VRAM, und ein CPU-Lesezugriff auf
+ * das VRAM liefert unter PPSSPP mit GPU-Backend eine fast leere Flaeche (der
+ * Emulator spiegelt den fertigen Frame nicht zurueck -- derselbe Grund, aus dem
+ * der Selbst-Screenshot dieses Ports dort nicht funktioniert). Der
+ * GE-Blocktransfer bleibt dagegen ganz in der Welt der Grafikeinheit und
+ * funktioniert auf beiden. */
+#define PSP_PAUSE_BG_BYTES ((size_t)BUF_WIDTH * SCR_HEIGHT * 2)
+static void *sPauseBgBuffer;
+static int sPauseBgActive;
+static int sPauseBgCaptureRequested;
+static int sPauseBgCaptured;
+/* Zaehler fuer die HUD-Zeile: ein stiller Fehlerpfad bekommt sofort einen
+ * Zaehler (Lehre aus gPspRomUnservedReads/gPspBlobShortReads). */
+unsigned int gPspPauseBgCaptures;
+unsigned int gPspPauseBgRestores;
+unsigned int gPspPauseBgAllocFails;
+
+void gfx_scegu_request_pause_background(void) {
+    sPauseBgCaptureRequested = 1;
+}
+
+void gfx_scegu_set_pause_background_active(int active) {
+    sPauseBgActive = active;
+    if (!active) {
+        sPauseBgCaptureRequested = 0;
+        sPauseBgCaptured = 0;
+    }
+}
+
+static void *gfx_scegu_pause_bg_buffer(void) {
+    if (sPauseBgBuffer == NULL) {
+        sPauseBgBuffer = memalign(16, PSP_PAUSE_BG_BYTES);
+        if (sPauseBgBuffer == NULL) {
+            gPspPauseBgAllocFails++;
+        }
+    }
+    return sPauseBgBuffer;
+}
+
+/* Der Puffer, in den GERADE gezeichnet wird -- als ABSOLUTE Adresse.
+ *
+ * sFbp0/sFbp1 sind `staticOffset | 0x40000000`, also VRAM-RELATIVE Offsets mit
+ * dem Uncached-Bit. Das ist genau das, was sceGuDrawBuffer/sceGuDispBuffer
+ * erwarten -- aber NICHT, was sceGuCopyImage erwartet: der Blocktransfer
+ * braucht die volle Adresse, so wie es getStaticVramBufferBytes weiter oben
+ * fuer den Texturspeicher macht und wie es in samples/gu/copy des SDK steht
+ * (`(void*)(0x04000000 + (u32)framebuffer)`).
+ *
+ * Genau daran ist der erste Versuch gescheitert: beide Kopien liefen gegen den
+ * blossen Offset, also gegen den unteren Hauptspeicher. Der Farbpuffer wurde
+ * dadurch weder gefuellt noch geloescht, und weil zwei Puffer im Wechsel
+ * angezeigt werden, flackerte das Bild hart zwischen ihnen. */
+static void *gfx_scegu_draw_buffer(void) {
+    void *rel = sDrawBufferIsFbp0 ? sFbp0 : sFbp1;
+
+    return (void *)((unsigned int)rel + (unsigned int)sceGeEdramGetAddr());
+}
 
 float identity_matrix[4][4] __attribute__((aligned(16))) = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } };
 
@@ -2332,7 +2410,18 @@ static void gfx_scegu_start_frame(void) {
     sceGuClearColor(0xFF000000);
     /* Must match the range above: clear to the FAR end, or nothing passes. */
     sceGuClearDepth(gDebugDepthMode ? 0xffff : 0);
-    sceGuClear(GU_COLOR_BUFFER_BIT | GU_DEPTH_BUFFER_BIT);
+    if (sPauseBgActive && sPauseBgCaptured && (sPauseBgBuffer != NULL)) {
+        /* Der Farbpuffer wird NICHT geloescht: das Standbild ersetzt ihn
+         * vollstaendig. Die Tiefe muss trotzdem weg, sonst testet das Menue
+         * gegen die Tiefenwerte der eingefrorenen Szene. */
+        sceGuClear(GU_DEPTH_BUFFER_BIT);
+        sceGuCopyImage(GU_PSM_5650, 0, 0, BUF_WIDTH, SCR_HEIGHT, BUF_WIDTH, sPauseBgBuffer, 0, 0, BUF_WIDTH,
+                       gfx_scegu_draw_buffer());
+        sceGuTexSync();
+        gPspPauseBgRestores++;
+    } else {
+        sceGuClear(GU_COLOR_BUFFER_BIT | GU_DEPTH_BUFFER_BIT);
+    }
     sceGuEnable(GU_SCISSOR_TEST);
     sceGuDepthMask(GU_FALSE);
 
@@ -2385,8 +2474,6 @@ extern u32 gPspDiagFrameCount;
         }                                  \
     } while (0)
 
-static int sDrawBufferIsFbp0 = 1;
-
 static void gfx_scegu_end_frame(void) {
     /* Menu backdrop goes in BEFORE sceGuFinish, while the GE list is still
      * open -- it is ordinary GE geometry, unlike the text below which the CPU
@@ -2418,6 +2505,24 @@ static void gfx_scegu_end_frame(void) {
     PspSceneMenu_DrawBackdrop();
     PspSceneMenu_DrawHud();
     PSP_DIAG_GFX("ge-menu-done");
+
+    /* Die Sicherung geht in die noch OFFENE Liste, direkt vor sceGuFinish: an
+     * dieser Stelle ist der Frame fertig gezeichnet, aber noch nicht getauscht
+     * -- also genau das Bild, das der Spieler beim Druck auf Start gesehen hat.
+     * Nach dem Tausch waere es der Puffer, den die Anzeige haelt und in den der
+     * naechste Frame schon wieder schreibt. */
+    if (sPauseBgCaptureRequested) {
+        void *dst = gfx_scegu_pause_bg_buffer();
+
+        if (dst != NULL) {
+            sceGuCopyImage(GU_PSM_5650, 0, 0, BUF_WIDTH, SCR_HEIGHT, BUF_WIDTH, gfx_scegu_draw_buffer(), 0, 0,
+                           BUF_WIDTH, dst);
+            sceGuTexSync();
+            sPauseBgCaptured = 1;
+            gPspPauseBgCaptures++;
+        }
+        sPauseBgCaptureRequested = 0;
+    }
 
     gPspGeListBytes = (unsigned int)sceGuFinish();
     if (gPspGeListBytes > gPspGeListPeak) {

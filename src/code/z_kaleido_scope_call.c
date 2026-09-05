@@ -9,6 +9,9 @@
 #include "terminal.h"
 #include "translation.h"
 #include "play_state.h"
+#if TARGET_PSP
+#include "psp_pause_bg.h"
+#endif
 
 void (*sKaleidoScopeUpdateFunc)(PlayState* play);
 void (*sKaleidoScopeDrawFunc)(PlayState* play);
@@ -18,6 +21,28 @@ PauseMapMarksData* gLoadedPauseMarkDataTable;
 
 extern void KaleidoScope_Update(PlayState* play);
 extern void KaleidoScope_Draw(PlayState* play);
+
+/**
+ * Das Standbild hinter dem Pausenmenue anfordern.
+ *
+ * Auf dem N64 ist das ein Zustandsautomat ueber drei Frames: SETUP laesst
+ * z_play.c den Framebuffer per PreRender sichern, PROCESS laesst die
+ * Software-Filter darueber laufen, READY gibt das Menue frei.
+ *
+ * Der erste Versuch hier sprang direkt auf READY, weil der Renderer das Bild
+ * in einem Zug sichert. Das war falsch, und zwar messbar: bei READY nimmt
+ * Play_Draw den Zweig `PreRender_RestoreFramebuffer` samt
+ * `goto Play_Draw_DrawOverlayElements` und ueberspringt damit die GESAMTE
+ * Weltdarstellung. Der Frame, den der Renderer am Ende desselben Frames
+ * sicherte, enthielt deshalb nur das HUD -- ein schwarzes Standbild.
+ *
+ * SETUP ist auch hier richtig: bei SETUP zeichnet Play_Draw den Frame normal,
+ * und erst an dessen Ende (dort, wo das Original PreRender_SaveFramebuffer
+ * ruft) fordert der PSP-Zweig die Sicherung an und setzt READY.
+ */
+static void KaleidoScopeCall_RequestPauseBg(void) {
+    R_PAUSE_BG_PRERENDER_STATE = PAUSE_BG_PRERENDER_SETUP;
+}
 
 void KaleidoScopeCall_LoadPlayer(void) {
     KaleidoMgrOverlay* playerActorOvl = &gKaleidoMgrOverlayTable[KALEIDO_OVL_PLAYER_ACTOR];
@@ -63,6 +88,28 @@ void KaleidoScopeCall_Update(PlayState* play) {
     KaleidoMgrOverlay* kaleidoScopeOvl = &gKaleidoMgrOverlayTable[KALEIDO_OVL_KALEIDO_SCOPE];
     PauseContext* pauseCtx = &play->pauseCtx;
 
+#if TARGET_PSP
+    {
+        extern u32 gPspKaleidoProbe[8];
+
+        gPspKaleidoProbe[0] = pauseCtx->state;
+        gPspKaleidoProbe[1] = pauseCtx->mainState;
+        gPspKaleidoProbe[2] = (u32)R_PAUSE_BG_PRERENDER_STATE;
+        gPspKaleidoProbe[3] = (gKaleidoMgrCurOvl == NULL) ? 0 : ((gKaleidoMgrCurOvl == kaleidoScopeOvl) ? 1 : 2);
+        gPspKaleidoProbe[7] = (u32)Letterbox_GetSize();
+    }
+
+    /* Notbremse: solange das Standbild aktiv ist, loescht der Renderer den
+     * Farbpuffer nicht mehr. Bleibt es nach dem Schliessen des Menues
+     * versehentlich stehen, laeuft das Spiel hinter einem eingefrorenen Bild
+     * weiter und wirkt tot -- genau das ist beim ersten Versuch passiert. An
+     * PAUSE_STATE_OFF haengt es hier nur EINE Bedingung statt an zwei
+     * Ausstiegspfaden im Menuecode, und diese eine gilt in jedem Fall. */
+    if (pauseCtx->state == PAUSE_STATE_OFF) {
+        gfx_scegu_set_pause_background_active(0);
+    }
+#endif
+
     if (IS_PAUSED(&play->pauseCtx)) {
         if (pauseCtx->state == PAUSE_STATE_WAIT_LETTERBOX) {
             if (Letterbox_GetSize() == 0) {
@@ -71,7 +118,7 @@ void KaleidoScopeCall_Update(PlayState* play) {
                 R_UCODE_DISAS_LOG_MODE = 3;
 #endif
 
-                R_PAUSE_BG_PRERENDER_STATE = PAUSE_BG_PRERENDER_SETUP;
+                KaleidoScopeCall_RequestPauseBg();
                 pauseCtx->mainState = PAUSE_MAIN_STATE_IDLE;
                 pauseCtx->savePromptState = PAUSE_SAVE_PROMPT_STATE_APPEARING;
                 pauseCtx->state = (pauseCtx->state & 0xFFFF) + 1; // PAUSE_STATE_WAIT_BG_PRERENDER
@@ -82,7 +129,7 @@ void KaleidoScopeCall_Update(PlayState* play) {
             R_UCODE_DISAS_LOG_MODE = 3;
 #endif
 
-            R_PAUSE_BG_PRERENDER_STATE = PAUSE_BG_PRERENDER_SETUP;
+            KaleidoScopeCall_RequestPauseBg();
             pauseCtx->mainState = PAUSE_MAIN_STATE_IDLE;
             pauseCtx->savePromptState = PAUSE_SAVE_PROMPT_STATE_APPEARING; // copied from pause menu, not needed here
             pauseCtx->state = (pauseCtx->state & 0xFFFF) + 1;              // PAUSE_STATE_GAME_OVER_WAIT_BG_PRERENDER

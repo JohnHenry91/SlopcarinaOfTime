@@ -1055,6 +1055,11 @@ void PspSceneMenu_DrawHud(void) {
      * under the emulator -- and a photograph of the screen is then the only
      * channel left. Same reason the GFX line above lives here. */
     char lineAlpha[96];
+    /* Pausenmenue. Auf dem HUD und nicht nur im Log, aus demselben Grund wie
+     * die GFX-Zeile: Bildschirmfotos gehen in diesem Port nicht, das Foto des
+     * Bildschirms ist der einzige Kanal, auf dem Bild und Zahlen zusammen
+     * ankommen. */
+    char linePause[112];
     int gateVal;
     u32 workUsec;
     u32 frameUsec;
@@ -1515,6 +1520,21 @@ void PspSceneMenu_DrawHud(void) {
             gPspGlowDraws = 0;
             gPspGlowArea2 = 0.0f;
         }
+        {
+            extern u32 gPspKaleidoProbe[8];
+            extern unsigned int gPspPauseBgCaptures;
+            extern unsigned int gPspPauseBgRestores;
+            extern unsigned int gPspPauseBgAllocFails;
+
+            snprintf(linePause, sizeof(linePause),
+                     "PAUSE st%u m%u pr%u ovl%u lb%u upd%u drw%u q%u bg %u/%u/%u",
+                     (unsigned int)gPspKaleidoProbe[0], (unsigned int)gPspKaleidoProbe[1],
+                     (unsigned int)gPspKaleidoProbe[2], (unsigned int)gPspKaleidoProbe[3],
+                     (unsigned int)gPspKaleidoProbe[7], (unsigned int)gPspKaleidoProbe[6],
+                     (unsigned int)gPspKaleidoProbe[4], (unsigned int)gPspKaleidoProbe[5],
+                     gPspPauseBgCaptures, gPspPauseBgRestores, gPspPauseBgAllocFails);
+        }
+
         if (!sGfxProbeBad) {
             snprintf(lineGfx, sizeof(lineGfx),
                      "GFX clean res %u/%u/%u bg %u/%u shot %u f%u e%d fb%u",
@@ -1620,10 +1640,11 @@ void PspSceneMenu_DrawHud(void) {
      * switched on mid-scene shows real values immediately rather than stale
      * ones. */
     {
-        /* +7: the GFX section contributes FOUR lines (lineGfx, lineAlpha,
-         * lineSky, lineGlow). Both arrays are indexed by the same running n. */
-        const char* text[HUD_SEC_COUNT + 7];
-        u32 colour[HUD_SEC_COUNT + 7];
+        /* +8: the GFX section contributes FIVE lines (lineGfx, lineAlpha,
+         * lineSky, lineGlow, linePause). Both arrays are indexed by the same
+         * running n -- one entry short here overruns the stack. */
+        const char* text[HUD_SEC_COUNT + 8];
+        u32 colour[HUD_SEC_COUNT + 8];
         s32 n = 0;
         s32 k;
         char buildLine[40];
@@ -1684,6 +1705,8 @@ void PspSceneMenu_DrawHud(void) {
             text[n] = lineSky;
             colour[n++] = 0xFF40FFFF;
             text[n] = lineGlow;
+            colour[n++] = 0xFF40FFFF;
+            text[n] = linePause;
             colour[n++] = 0xFF40FFFF;
         }
 

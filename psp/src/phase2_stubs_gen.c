@@ -107,13 +107,6 @@ void GameOver_Init(void) {}
 void GameOver_Update(void) {}
 /* Horse_InitPlayerHorse PROMOTED to the real src/code/z_horse.c
  * (Phase 3). Stub removed. */
-void KaleidoManager_Destroy(void) {}
-void KaleidoManager_Init(void) {}
-void KaleidoScopeCall_Destroy(void) {}
-void KaleidoScopeCall_Draw(void) {}
-void KaleidoScopeCall_Init(void) {}
-void KaleidoScopeCall_Update(void) {}
-void KaleidoSetup_Update(void) {}
 /* Message_*: nicht mehr gestubbt -- src/code/z_message.c und z_kanfont.c sind
  * im Build (Textboxen). */
 void PreRender_ApplyFilters(void) {}

@@ -47,6 +47,9 @@
 #include "frame_advance.h"
 #include "light.h"
 #include "play_state.h"
+#if TARGET_PSP
+#include "psp_pause_bg.h"
+#endif
 #include "player.h"
 #include "save.h"
 #include "vis.h"
@@ -1483,20 +1486,21 @@ void Play_DrawOverlayElements(PlayState* this) {
     s32 pad;
 #endif
 
-#if !TARGET_PSP
+    /* Der Aufruf war unter `#if !TARGET_PSP` abgeschaltet, mit der Begruendung
+     * "Pausenmenue ist in diesem Meilenstein nicht im Umfang" und der Sorge,
+     * `sKaleidoScopeDrawFunc` koenne ein kaputtes Sprungziel sein. Beides gilt
+     * nicht mehr: das Menue ist im Build, und der Zeiger kommt aus
+     * KaleidoManager_GetRamAddr, das im PSP-Zweig die Adresse unveraendert
+     * durchreicht -- es IST die gelinkte Funktion.
+     *
+     * Gemessen, bevor das hier geaendert wurde (PAUSE-Zeile auf dem HUD):
+     * st6 (PAUSE_STATE_MAIN), pr3 (READY), ovl1 (Kaleido geladen), upd279 --
+     * das Menue lief also vollstaendig und wartete auf Eingaben -- aber drw0.
+     * Der einzige fehlende Schritt war das Zeichnen, und zwar genau hier.
+     * z2442 ruft an dieser Stelle unveraendert das Original. */
     if (IS_PAUSED(&this->pauseCtx)) {
         KaleidoScopeCall_Draw(this);
     }
-#else
-    /* KaleidoScopeCall_Draw() calls sKaleidoScopeDrawFunc(), a function
-     * pointer resolved via KaleidoManager_GetRamAddr() (the N64 overlay
-     * system). IS_PAUSED() only tests pauseCtx.state != PAUSE_STATE_OFF,
-     * so it trips on ANY stray nonzero write to that field, not just a
-     * real pause-menu open -- same corruption class as transitionCtx.draw
-     * (see Play_Init). Pause menu is out of scope for this milestone, so
-     * skip the whole path on PSP rather than chase a corrupted call target.
-     */
-#endif
 
     if (gSaveContext.gameMode == GAMEMODE_NORMAL) {
         Interface_Draw(this);
@@ -2029,7 +2033,23 @@ void Play_Draw(PlayState* this) {
                 this->pauseBgPreRender.cvgSave = (u8*)gfxCtx->curFrameBuffer;
                 PreRender_DrawCoverage(&this->pauseBgPreRender, &gfxP);
 
+#if TARGET_PSP
+                /* Hier -- und nur hier -- ist der Frame vollstaendig gezeichnet
+                 * und enthaelt die Welt. Der Renderer sichert ihn am Ende
+                 * dieses Frames (psp/include/psp_pause_bg.h); PROCESS, also der
+                 * Zwischenschritt fuer PreRenders Software-Filter, entfaellt
+                 * damit und READY gilt sofort fuer den naechsten Frame.
+                 *
+                 * Genau eine Stufe zu frueh anzufordern hat das Standbild beim
+                 * ersten Versuch schwarz gemacht: bei READY ueberspringt der
+                 * Zweig weiter oben die Weltdarstellung, und gesichert wurde
+                 * dann ein Frame mit nichts als dem HUD darin. */
+                gfx_scegu_set_pause_background_active(1);
+                gfx_scegu_request_pause_background();
+                R_PAUSE_BG_PRERENDER_STATE = PAUSE_BG_PRERENDER_READY;
+#else
                 R_PAUSE_BG_PRERENDER_STATE = PAUSE_BG_PRERENDER_PROCESS;
+#endif
             } else {
                 gTransitionTileState = TRANS_TILE_PROCESS;
             }

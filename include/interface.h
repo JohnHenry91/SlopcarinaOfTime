@@ -241,6 +241,16 @@ typedef struct InterfaceContext {
 #define HEARTS_DROWN_ENV_G 0
 #define HEARTS_DROWN_ENV_B 255
 
+#if TARGET_PSP
+/* Die einkompilierten Zifferntexturen, indiziert statt gerechnet. Der Binder
+ * legt Texturen in UMGEKEHRTER Deklarationsreihenfolge ab, `gCounterDigit0Tex +
+ * 128*N` laeuft damit aus dem Ziffernblock heraus (gemessen, siehe die lange
+ * Anmerkung in z_parameter.c). Das Pausenmenue hat vier weitere solche
+ * Stellen, deshalb hier statt static in z_parameter.c. */
+extern void* gAmmoDigitTextures[];
+void* Interface_GetCounterDigitTexture(s32 digit);
+#endif
+
 void Interface_ChangeHudVisibilityMode(u16 hudVisibilityMode);
 void Interface_SetSceneRestrictions(struct PlayState* play);
 void Inventory_SwapAgeEquipment(void);

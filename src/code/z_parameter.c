@@ -75,6 +75,15 @@ static void* sCounterDigitTextures[] = {
 };
 #define COUNTER_DIGIT_TEXTURE(digit) sCounterDigitTextures[(digit)]
 
+/* Fuer das Pausenmenue, das dieselben Ziffern zeichnet (Goldene Skulltulas,
+ * Debug-Seite). Das Feld bleibt static, damit es nur eine Definition gibt. */
+void* Interface_GetCounterDigitTexture(s32 digit) {
+    if ((digit < 0) || (digit >= (s32)ARRAY_COUNT(sCounterDigitTextures))) {
+        return sCounterDigitTextures[0];
+    }
+    return sCounterDigitTextures[digit];
+}
+
 void* gAmmoDigitTextures[] = {
     gAmmoDigit0Tex, gAmmoDigit1Tex, gAmmoDigit2Tex, gAmmoDigit3Tex, gAmmoDigit4Tex,
     gAmmoDigit5Tex, gAmmoDigit6Tex, gAmmoDigit7Tex, gAmmoDigit8Tex, gAmmoDigit9Tex,

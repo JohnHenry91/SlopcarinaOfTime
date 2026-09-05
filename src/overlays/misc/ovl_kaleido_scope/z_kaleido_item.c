@@ -1,3 +1,4 @@
+#include "interface.h"
 #include "z_kaleido_scope.h"
 
 #include "libu64/pad.h"
@@ -12,6 +13,16 @@
 #include "save.h"
 
 #include "assets/textures/parameter_static/parameter_static.h"
+
+#if TARGET_PSP
+/* Siehe interface.h: der Binder legt einkompilierte Texturen in umgekehrter
+ * Deklarationsreihenfolge ab, gerechnete Versaetze treffen die falsche. */
+#define KALEIDO_AMMO_DIGIT(digit) gAmmoDigitTextures[(digit)]
+#define KALEIDO_COUNTER_DIGIT(digit) Interface_GetCounterDigitTexture(digit)
+#else
+#define KALEIDO_AMMO_DIGIT(digit) ((u8*)gAmmoDigit0Tex + (8 * 8 * (digit)))
+#define KALEIDO_COUNTER_DIGIT(digit) ((u8*)gCounterDigit0Tex + (8 * 16 * (digit)))
+#endif
 
 u8 gAmmoItems[] = {
     ITEM_DEKU_STICK, // SLOT_DEKU_STICK
@@ -92,7 +103,7 @@ void KaleidoScope_DrawAmmoCount(PauseContext* pauseCtx, GraphicsContext* gfxCtx,
     if (ammoTens != 0) {
         gSPVertex(POLY_OPA_DISP++, &pauseCtx->itemVtx[(ITEM_QUAD_AMMO_FIRST + sAmmoVtxOffset[item] + 0) * 4], 4, 0);
 
-        gDPLoadTextureBlock(POLY_OPA_DISP++, ((u8*)gAmmoDigit0Tex + (8 * 8 * ammoTens)), G_IM_FMT_IA, G_IM_SIZ_8b, 8, 8,
+        gDPLoadTextureBlock(POLY_OPA_DISP++, KALEIDO_AMMO_DIGIT(ammoTens), G_IM_FMT_IA, G_IM_SIZ_8b, 8, 8,
                             0, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK,
                             G_TX_NOLOD, G_TX_NOLOD);
 
@@ -101,7 +112,7 @@ void KaleidoScope_DrawAmmoCount(PauseContext* pauseCtx, GraphicsContext* gfxCtx,
 
     gSPVertex(POLY_OPA_DISP++, &pauseCtx->itemVtx[(ITEM_QUAD_AMMO_FIRST + sAmmoVtxOffset[item] + 1) * 4], 4, 0);
 
-    gDPLoadTextureBlock(POLY_OPA_DISP++, ((u8*)gAmmoDigit0Tex + (8 * 8 * ammo)), G_IM_FMT_IA, G_IM_SIZ_8b, 8, 8, 0,
+    gDPLoadTextureBlock(POLY_OPA_DISP++, KALEIDO_AMMO_DIGIT(ammo), G_IM_FMT_IA, G_IM_SIZ_8b, 8, 8, 0,
                         G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD,
                         G_TX_NOLOD);
 

@@ -163,6 +163,29 @@ PSP_C_FILES += psp/src/psp_message_entries.c
 # Variable haenge hier nichts an (siehe dieselbe Anmerkung bei den Audiotabellen).
 PSP_C_FILES += psp/build/psp_message_entries_gen.c
 
+# --- Pausenmenue (Kaleido) -------------------------------------------------
+# Auf dem N64 ein nachgeladenes Overlay; hier fest gelinkt, weil es weder
+# ovl_*-Segmente noch einen funktionierenden Overlay_Load gibt. Siehe den
+# TARGET_PSP-Zweig in z_kaleido_manager.c.
+#
+# Das Standbild hinter dem Menue kommt NICHT von PreRender.c: G_SETCIMG merkt
+# sich in diesem Renderer (wie in z2442) nur die Adresse, PreRenders
+# Kopier-Rechtecke gingen also auf den Bildschirm statt in den Sicherungspuffer.
+# Stattdessen sichert der Renderer das fertige Bild selbst -- siehe
+# psp/include/psp_pause_bg.h.
+PSP_C_FILES += src/code/z_kaleido_manager.c
+PSP_C_FILES += src/code/z_kaleido_scope_call.c
+PSP_C_FILES += src/code/z_kaleido_setup.c
+PSP_C_FILES += src/overlays/misc/ovl_kaleido_scope/z_kaleido_scope.c
+PSP_C_FILES += src/overlays/misc/ovl_kaleido_scope/z_kaleido_item.c
+PSP_C_FILES += src/overlays/misc/ovl_kaleido_scope/z_kaleido_equipment.c
+PSP_C_FILES += src/overlays/misc/ovl_kaleido_scope/z_kaleido_map.c
+PSP_C_FILES += src/overlays/misc/ovl_kaleido_scope/z_kaleido_collect.c
+PSP_C_FILES += src/overlays/misc/ovl_kaleido_scope/z_kaleido_prompt.c
+PSP_C_FILES += src/overlays/misc/ovl_kaleido_scope/z_kaleido_debug.c
+PSP_C_FILES += src/overlays/misc/ovl_kaleido_scope/z_lmap_mark.c
+PSP_C_FILES += src/overlays/misc/ovl_kaleido_scope/z_lmap_mark_data.c
+
 PSP_C_FILES += src/code/z_lights.c
 PSP_C_FILES += src/code/z_vr_box.c
 PSP_C_FILES += src/code/z_vr_box_draw.c
@@ -532,6 +555,21 @@ PSP_C_FILES += extracted/pal-1.0/assets/textures/parameter_static/parameter_stat
 # .inc.c-Dateien erzeugt die Asset-Pipeline laengst nach build/pal-1.0, nur die
 # uebersetzende .c fehlte im Build.
 PSP_C_FILES += assets/textures/do_action_static/do_action_static.c
+# Die Texturen des Pausenmenues, die der Code DIREKT per Symbol anfasst (nicht
+# ueber die pauseCtx-Segmente, die z_kaleido_scope zur Laufzeit nachlaedt):
+# Seitentitel, Dungeon-Karten-Knoepfe, Weltkarte, Game-Over-Abfrage. Genau 130
+# undefinierte Symbole, alle aus diesen sechs Dateien -- ausgezaehlt, nicht
+# geschaetzt. Zusammen rund 250 KB, dieselbe Groessenordnung wie das schon
+# einkompilierte icon_item_static.
+#
+# Alle drei Sprachen, weil das Menue zur Laufzeit nach gSaveContext.language
+# umschaltet und der Linker sonst zwei Drittel der Zweige nicht aufloest.
+PSP_C_FILES += assets/textures/icon_item_nes_static/icon_item_nes_static.c
+PSP_C_FILES += assets/textures/icon_item_ger_static/icon_item_ger_static.c
+PSP_C_FILES += assets/textures/icon_item_fra_static/icon_item_fra_static.c
+PSP_C_FILES += extracted/pal-1.0/assets/textures/icon_item_field_static/icon_item_field_static.c
+PSP_C_FILES += extracted/pal-1.0/assets/textures/icon_item_dungeon_static/icon_item_dungeon_static.c
+PSP_C_FILES += extracted/pal-1.0/assets/textures/icon_item_gameover_static/icon_item_gameover_static.c
 
 PSP_C_FILES += psp/src/psp_blob_assets.c
 PSP_C_FILES += psp/src/psp_hw_diag.c

@@ -1,4 +1,7 @@
 #include "z_kaleido_scope.h"
+#if TARGET_PSP
+#include "psp_pause_bg.h"
+#endif
 
 #include "libc64/sleep.h"
 #include "array_count.h"
@@ -937,6 +940,19 @@ static PreRender sPlayerPreRender;
 void* sPreRenderCvg;
 
 void KaleidoScope_SetupPlayerPreRender(PlayState* play) {
+#if TARGET_PSP
+    /* Die Ausruestungsseite zeigt Link, indem sie ihn in einen eigenen kleinen
+     * Puffer rendert und den als Textur benutzt -- ueber PreRender, das es hier
+     * nicht gibt (psp/include/psp_pause_bg.h). Ausgelassen statt halb
+     * ausgefuehrt: PreRender_SaveFramebuffer wuerde seine Kopier-Rechtecke auf
+     * den BILDSCHIRM zeichnen, weil G_SETCIMG hier nur die Adresse merkt.
+     * Damit fehlt auf der Ausruestungsseite Links Abbild; alles andere am
+     * Pausenmenue ist davon unberuehrt. z2442 zeichnet ihn stattdessen direkt
+     * mit Player_DrawPauseOnPage -- der naechste Schritt, wenn das Menue
+     * ansonsten steht. */
+    (void)play;
+    return;
+#else
     Gfx* gfx;
     Gfx* gfxRef;
     void* fbuf;
@@ -960,12 +976,19 @@ void KaleidoScope_SetupPlayerPreRender(PlayState* play) {
     R_GRAPH_TASKSET00_FLAGS |= 1;
 
     CLOSE_DISPS(play->state.gfxCtx, "../z_kaleido_scope_PAL.c", 509);
+#endif
 }
 
 void KaleidoScope_ProcessPlayerPreRender(void) {
+#if TARGET_PSP
+    /* Gegenstueck zu KaleidoScope_SetupPlayerPreRender: nichts gesichert, also
+     * nichts zu filtern. Das Sleep_Msec(50) des Originals faellt mit weg -- es
+     * wartet auf die RDP-Kopie, die hier nie stattfand. */
+#else
     Sleep_Msec(50);
     PreRender_ApplyFilters(&sPlayerPreRender);
     PreRender_Destroy(&sPlayerPreRender);
+#endif
 }
 
 Gfx* KaleidoScope_QuadTextureIA4(Gfx* gfx, void* texture, s16 width, s16 height, u16 point) {
@@ -1186,6 +1209,17 @@ Gfx* KaleidoScope_DrawPageSections(Gfx* gfx, Vtx* vertices, void** textures) {
     s32 i;
     s32 j;
 
+#if TARGET_PSP
+    {
+        extern u32 gPspKaleidoProbe[8];
+
+        /* 15 Vierecke pro Seitenhintergrund. Zaehlt AUSGEGEBENE Vierecke, nicht
+         * sichtbare -- genau die Trennung, die hier fehlt: bleibt der Zaehler
+         * null, kommt die Funktion nicht dran; steht er auf 15 und man sieht
+         * nichts, liegt es am Zeichnen. */
+        gPspKaleidoProbe[5] += 15;
+    }
+#endif
     gSPVertex(gfx++, vertices, 32, 0);
 
     i = 0;
@@ -3420,10 +3454,38 @@ void KaleidoScope_DrawGameOver(PlayState* play) {
     CLOSE_DISPS(gfxCtx, "../z_kaleido_scope_PAL.c", 3169);
 }
 
+#if TARGET_PSP
+/* Sonde fuers Pausenmenue, gelesen auf der PAUSE-Zeile des HUDs.
+ * Bildschirmfotos gehen in diesem Port nicht (siehe UEBERGABE_DEBUGGER.md), das
+ * HUD ist also der einzige Kanal, der zusammen mit dem Bild abgelesen werden
+ * kann -- und die Frage "wird ueberhaupt gezeichnet oder nur nicht sichtbar?"
+ * ist ohne Zahlen nicht zu beantworten.
+ *
+ *  [0] pauseCtx->state        [1] mainState
+ *  [2] R_PAUSE_BG_PRERENDER_STATE
+ *  [3] geladenes "Overlay": 0 keins, 1 Kaleido, 2 Spieler
+ *  [4] KaleidoScope_Draw-Aufrufe  [5] Seiten-Vierecke im letzten Frame
+ *  [6] KaleidoScope_Update-Aufrufe
+ *  [7] Letterbox_GetSize()
+ *
+ * [0]-[3] und [7] werden in KaleidoScopeCall_Update abgetastet, also JEDEN
+ * Frame. Die erste Fassung schrieb sie in KaleidoScope_Draw -- und weil genau
+ * diese Funktion nie lief, standen alle Felder auf ihrem Anfangswert null und
+ * sahen aus wie eine Messung. Eine Sonde, die nur dort schreibt, wo der
+ * gesuchte Fehler sie nicht hinkommen laesst, misst nichts.
+ */
+u32 gPspKaleidoProbe[8];
+#endif
+
 void KaleidoScope_Draw(PlayState* play) {
     Input* input = &play->state.input[0];
     PauseContext* pauseCtx = &play->pauseCtx;
     InterfaceContext* interfaceCtx = &play->interfaceCtx;
+
+#if TARGET_PSP
+    gPspKaleidoProbe[4]++;
+    gPspKaleidoProbe[5] = 0;
+#endif
 
     OPEN_DISPS(play->state.gfxCtx, "../z_kaleido_scope_PAL.c", 3188);
 
@@ -3663,6 +3725,13 @@ void KaleidoScope_UpdateDungeonMap(PlayState* play) {
 }
 
 void KaleidoScope_Update(PlayState* play) {
+#if TARGET_PSP
+    {
+        extern u32 gPspKaleidoProbe[8];
+
+        gPspKaleidoProbe[6]++;
+    }
+#endif
     static s16 sMainStateAfterSongPlayerPlayingDone = PAUSE_MAIN_STATE_IDLE;
     static s16 sDelayTimer = 10;
     static s16 D_8082B260 = 0;
@@ -3724,6 +3793,16 @@ void KaleidoScope_Update(PlayState* play) {
             //! @bug messed up alignment, should match `ALIGN64`
             pauseCtx->playerSegment = (void*)(((uintptr_t)play->objectCtx.spaceStart + 0x30) & ~0x3F);
 
+#if TARGET_PSP
+            /* Der Render-Puffer fuer Links Abbild auf der Ausruestungsseite
+             * bleibt hier leer: KaleidoScope_SetupPlayerPreRender ist ohne
+             * PreRender ausgelassen (siehe dort). Ungenullt zeigte die Seite
+             * ein Rechteck aus Haldenmuell, was bei jedem spaeteren Blick auf
+             * das Menue wie ein Renderfehler aussaehe. Schwarz ist die
+             * ehrliche Anzeige fuer "hier wurde nichts gerendert". */
+            bzero(PAUSE_PLAYER_SEGMENT_RENDER_TEXTURE(pauseCtx->playerSegment),
+                  PAUSE_PLAYER_SEGMENT_RENDER_TEXTURE_SIZE);
+#endif
             size1 = Player_InitPauseDrawData(play, pauseCtx->playerSegment, &pauseCtx->playerSkelAnime);
             PRINTF(T("プレイヤー size1＝%x\n", "Player size1=%x\n"), size1);
 
@@ -4643,6 +4722,12 @@ void KaleidoScope_Update(PlayState* play) {
                     pauseCtx->state = PAUSE_STATE_OFF;
                     R_UPDATE_RATE = 3;
                     R_PAUSE_BG_PRERENDER_STATE = PAUSE_BG_PRERENDER_OFF;
+#if TARGET_PSP
+                    /* Ohne das bliebe das Standbild aktiv und der Farbpuffer
+                     * wuerde nie wieder geloescht -- das Spiel liefe hinter
+                     * einem eingefrorenen Bild weiter. */
+                    gfx_scegu_set_pause_background_active(0);
+#endif
                     func_800981B8(&play->objectCtx);
                     func_800418D0(&play->colCtx, play);
                     if (pauseCtx->promptChoice == 0) {
@@ -4703,6 +4788,9 @@ void KaleidoScope_Update(PlayState* play) {
             pauseCtx->state = PAUSE_STATE_OFF;
             R_UPDATE_RATE = 3;
             R_PAUSE_BG_PRERENDER_STATE = PAUSE_BG_PRERENDER_OFF;
+#if TARGET_PSP
+            gfx_scegu_set_pause_background_active(0);
+#endif
 
             func_800981B8(&play->objectCtx);
             func_800418D0(&play->colCtx, play);
