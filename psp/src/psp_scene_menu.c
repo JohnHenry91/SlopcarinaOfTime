@@ -1064,6 +1064,7 @@ void PspSceneMenu_DrawHud(void) {
      * Bildschirms ist der einzige Kanal, auf dem Bild und Zahlen zusammen
      * ankommen. */
     char linePause[112];
+    char linePlayer[112];
     int gateVal;
     u32 workUsec;
     u32 frameUsec;
@@ -1529,14 +1530,26 @@ void PspSceneMenu_DrawHud(void) {
             extern unsigned int gPspPauseBgCaptures;
             extern unsigned int gPspPauseBgRestores;
             extern unsigned int gPspPauseBgAllocFails;
+            extern u32 gPspPausePlayerDlBytes;
+            extern u32 gPspPausePlayerProbe[5];
 
             snprintf(linePause, sizeof(linePause),
-                     "PAUSE st%u m%u pr%u ovl%u lb%u upd%u drw%u q%u bg %u/%u/%u",
+                     "PAUSE st%u m%u pr%u ovl%u lb%u upd%u drw%u q%u pl%u bg %u/%u/%u",
                      (unsigned int)gPspKaleidoProbe[0], (unsigned int)gPspKaleidoProbe[1],
                      (unsigned int)gPspKaleidoProbe[2], (unsigned int)gPspKaleidoProbe[3],
                      (unsigned int)gPspKaleidoProbe[7], (unsigned int)gPspKaleidoProbe[6],
                      (unsigned int)gPspKaleidoProbe[4], (unsigned int)gPspKaleidoProbe[5],
+                     (unsigned int)gPspPausePlayerDlBytes,
                      gPspPauseBgCaptures, gPspPauseBgRestores, gPspPauseBgAllocFails);
+
+            /* Auf 54 Spalten gekuerzt -- so breit ist das Panel, alles
+             * darueber wird ohne Umbruch abgeschnitten. Zeiger deshalb nur mit
+             * den unteren 16 Bit: der obere Teil ist ohnehin bei jedem Bau
+             * derselbe, geaendert haette sich nur das untere Ende. */
+            snprintf(linePlayer, sizeof(linePlayer), "PLYR sk%04x dl%u lc%u s6%04x ck%08x",
+                     (unsigned int)(gPspPausePlayerProbe[0] & 0xFFFF), (unsigned int)gPspPausePlayerProbe[1],
+                     (unsigned int)gPspPausePlayerProbe[2], (unsigned int)(gPspPausePlayerProbe[3] & 0xFFFF),
+                     (unsigned int)gPspPausePlayerProbe[4]);
         }
 
         if (!sGfxProbeBad) {
@@ -1644,11 +1657,11 @@ void PspSceneMenu_DrawHud(void) {
      * switched on mid-scene shows real values immediately rather than stale
      * ones. */
     {
-        /* +8: the GFX section contributes FIVE lines (lineGfx, lineAlpha,
-         * lineSky, lineGlow, linePause). Both arrays are indexed by the same
-         * running n -- one entry short here overruns the stack. */
-        const char* text[HUD_SEC_COUNT + 8];
-        u32 colour[HUD_SEC_COUNT + 8];
+        /* +9: the GFX section contributes SIX lines (lineGfx, lineAlpha,
+         * lineSky, lineGlow, linePause, linePlayer). Both arrays are indexed by
+         * the same running n -- one entry short here overruns the stack. */
+        const char* text[HUD_SEC_COUNT + 9];
+        u32 colour[HUD_SEC_COUNT + 9];
         s32 n = 0;
         s32 k;
         char buildLine[40];
@@ -1711,6 +1724,8 @@ void PspSceneMenu_DrawHud(void) {
             text[n] = lineGlow;
             colour[n++] = 0xFF40FFFF;
             text[n] = linePause;
+            colour[n++] = 0xFF40FFFF;
+            text[n] = linePlayer;
             colour[n++] = 0xFF40FFFF;
         }
 

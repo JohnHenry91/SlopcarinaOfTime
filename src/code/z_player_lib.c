@@ -2112,6 +2112,26 @@ static void Player_SetPauseJointTable(SkelAnime* skelAnime, s32 sword, s32 shiel
 }
 
 #if TARGET_PSP
+/* Siehe die Anmerkung am Ende von Player_DrawPauseOnPage. */
+u32 gPspPausePlayerDlBytes;
+
+/* Warum Link nach einigen Sekunden aufhoert, gezeichnet zu werden.
+ *
+ * `pl` hat bereits gezeigt, dass die ENGINE nichts mehr ausgibt (192 Byte =
+ * nur die Zustandsbefehle, kein Dreieck). Diese vier Werte trennen die beiden
+ * verbliebenen Orte:
+ *
+ *  [0] skelAnime->skeleton   [1] dListCount   [2] limbCount
+ *  [3] gSegments[6]
+ *  [4] Pruefsumme ueber die ersten 1024 Byte des Link-Objektpuffers
+ *
+ * Aendern sich [0]-[2], wird die SkelAnime-STRUKTUR ueberschrieben (sie liegt
+ * im PauseContext). Aendert sich nur [4], werden die MODELLDATEN im
+ * Objekt-Arena-Puffer ueberschrieben -- dann liegt der Verdacht auf einem der
+ * Nachbarpuffer (iconItem/name), die direkt dahinter DMA-beschrieben werden.
+ * Aendert sich [3], stimmt die Segmentaufloesung nicht mehr. */
+u32 gPspPausePlayerProbe[5];
+
 /**
  * Zeichnet Link direkt auf die Ausruestungsseite des Pausenmenues.
  *
@@ -2133,6 +2153,7 @@ void Player_DrawPauseOnPage(PlayState* play, u8* segment, SkelAnime* skelAnime, 
     static Lights1 lights1 = gdSPDefLights1(80, 80, 80, 255, 255, 255, 84, 84, -84);
     static Vec3f lightDir = { 89.8f, 0.0f, 89.8f };
     u8 playerSwordAndShield[2];
+    Gfx* dlStart;
 
     gSegments[4] = OS_K0_TO_PHYSICAL(PAUSE_PLAYER_SEGMENT_GAMEPLAY_KEEP_START(segment));
     gSegments[6] = OS_K0_TO_PHYSICAL(PAUSE_PLAYER_SEGMENT_LINK_OBJECT(segment));
@@ -2143,6 +2164,8 @@ void Player_DrawPauseOnPage(PlayState* play, u8* segment, SkelAnime* skelAnime, 
     playerSwordAndShield[1] = shield;
 
     OPEN_DISPS(play->state.gfxCtx, "../z_player_lib.c", 3299);
+
+    dlStart = POLY_OPA_DISP;
 
     gSPSegment(POLY_OPA_DISP++, 0x00, NULL);
     gSPSegment(POLY_OPA_DISP++, 0x04, PAUSE_PLAYER_SEGMENT_GAMEPLAY_KEEP_START(segment));
@@ -2175,6 +2198,31 @@ void Player_DrawPauseOnPage(PlayState* play, u8* segment, SkelAnime* skelAnime, 
 
     Matrix_Pop();
     MATRIX_FINALIZE_AND_LOAD(POLY_OPA_DISP++, play->state.gfxCtx, "../z_player_lib.c", 3347);
+
+    /* Wie viele Byte Displayliste Link in diesem Frame beigetragen hat.
+     *
+     * Das trennt die beiden verbliebenen Moeglichkeiten, wenn er verschwindet:
+     * faellt die Zahl auf den Grundbetrag (nur Zustandsbefehle, keine
+     * Dreiecke), hoert die ENGINE auf, ihn auszugeben -- Skelett, Segment oder
+     * Gelenktabelle. Bleibt sie konstant, gibt die Engine ihn unveraendert aus
+     * und der RENDERER zeigt ihn nicht. Zwei ganz verschiedene Suchen. */
+    gPspPausePlayerDlBytes = (u32)((uintptr_t)POLY_OPA_DISP - (uintptr_t)dlStart);
+
+    {
+        const u32* p32 = (const u32*)PAUSE_PLAYER_SEGMENT_LINK_OBJECT(segment);
+        u32 sum = 0;
+        s32 i;
+
+        for (i = 0; i < 256; i++) {
+            sum += p32[i];
+        }
+
+        gPspPausePlayerProbe[0] = (u32)skelAnime->skeleton;
+        gPspPausePlayerProbe[1] = (u32)skelAnime->dListCount;
+        gPspPausePlayerProbe[2] = (u32)skelAnime->limbCount;
+        gPspPausePlayerProbe[3] = gSegments[6];
+        gPspPausePlayerProbe[4] = sum;
+    }
 
     CLOSE_DISPS(play->state.gfxCtx, "../z_player_lib.c", 3349);
 }
