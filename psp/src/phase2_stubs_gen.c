@@ -4,7 +4,7 @@
  * jetzt mit echter Signatur in phase2_stubs.c (DamageTable_Get ist ganz raus,
  * z_collision_btltbls.c ist im Build). Siehe PORTING_PITFALLS.md.
  *
- *   DamageTable_Get  Message_ShouldAdvance  OnePointCutscene_Init  func_800BB2B4
+ *   DamageTable_Get  OnePointCutscene_Init  func_800BB2B4
  *   Overlay_Load  DynaPolyActor_TransformCarriedActor  Jpeg_Decode
  *   FrameAdvance_Update  Fault_Printf  EffectShieldParticle_Update
  *   EffectSpark_Update  SysUcode_GetUCode  SysUcode_GetUCodeData
@@ -101,7 +101,6 @@ void EffectSpark_Init(void) {}
  * Environment_IsForcedSequenceDisabled additionally return values, so they were
  * in the 29-strong "caller reads garbage $v0" class as well. */
 void Fault_SetCursor(void) {}
-void Font_LoadOrderedFont(void) {}
 void FrameAdvance_Init(void) {}
 void GameOver_FadeInLights(void) {}
 void GameOver_Init(void) {}
@@ -115,13 +114,8 @@ void KaleidoScopeCall_Draw(void) {}
 void KaleidoScopeCall_Init(void) {}
 void KaleidoScopeCall_Update(void) {}
 void KaleidoSetup_Update(void) {}
-void Message_ContinueTextbox(void) {}
-void Message_Draw(void) {}
-/* Message_GetState: nach phase2_stubs.c hochgezogen -- ein void-Stub laesst v0
- * stehen, und der Aufrufer liest das als Textzustand. Siehe dort. */
-void Message_SetTables(void) {}
-void Message_StartTextbox(void) {}
-void Message_Update(void) {}
+/* Message_*: nicht mehr gestubbt -- src/code/z_message.c und z_kanfont.c sind
+ * im Build (Textboxen). */
 void PreRender_ApplyFilters(void) {}
 void PreRender_Destroy(void) {}
 void PreRender_DrawCoverage(void) {}

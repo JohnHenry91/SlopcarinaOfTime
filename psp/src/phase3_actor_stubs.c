@@ -56,15 +56,7 @@ void Cutscene_SetScript(struct PlayState* play, void* script) {
  * ported -- the real function reads gSaveContext.save.info.inventory.items. */
 
 
-/* -------------------------------------------------------------------------
- * Message system (src/code/z_message.c is not ported)
- * ------------------------------------------------------------------------- */
-
-void Message_StartOcarinaSunsSongDisabled(struct PlayState* play, u16 ocarinaActionId) {
-}
-
-void Message_UpdateOcarinaMemoryGame(struct PlayState* play) {
-}
+/* Message_*: nicht mehr gestubbt -- src/code/z_message.c ist im Build. */
 
 /* -------------------------------------------------------------------------
  * One-point cutscenes (src/code/z_onepointdemo.c is not ported)

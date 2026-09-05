@@ -26,6 +26,13 @@
 
 #include "assets/textures/parameter_static/parameter_static.h"
 
+#if TARGET_PSP
+// Die Nachrichtentabellen kommen hier nicht vom Linker, sondern werden beim
+// Bauen aus dem `code`-Segment des Baseroms gelesen. Grund und Verfahren:
+// psp/include/psp_message_entries.h.
+#include "psp_message_entries.h"
+#endif
+
 #pragma increment_block_number "gc-eu:128 gc-eu-mq:128 gc-jp:0 gc-jp-ce:0 gc-jp-mq:0 gc-us:0 gc-us-mq:0 ntsc-1.0:16" \
                                "ntsc-1.1:16 ntsc-1.2:16 pal-1.0:0 pal-1.1:0"
 
@@ -151,6 +158,17 @@ s16 sMessageHasSetSfx = false;
 
 u16 sOcarinaSongBitFlags = 0; // ocarina bit flags
 
+#if TARGET_PSP
+
+// Die sechs Tabellen darunter bestehen aus Zeigern auf `_message_XXXX_nes`
+// & Co. -- Symbole, die nur existieren, wenn `assets/text/*_message_data_static.c`
+// mitkompiliert und vom Linkerskript in ein eigenes Segment gelegt wird. Beides
+// gibt es hier nicht (rund 700 KB Text im EBOOT, und keine garantierte
+// Reihenfolge). Ersetzt durch die generierten Versatz/Laengen-Tabellen; der
+// Text selbst bleibt in der .z64 und wird wie im Original per DMA geholt.
+
+#else
+
 #if OOT_NTSC
 
 MessageTableEntry sJpnMessageEntryTable[] = {
@@ -255,6 +273,9 @@ const char** sFraMessageEntryTablePtr = sFraMessageEntryTable;
 #endif
 
 MessageTableEntry* sStaffMessageEntryTablePtr = sStaffMessageEntryTable;
+
+#endif
+
 
 s16 sTextboxBackgroundForePrimColors[][3] = {
     { 255, 255, 255 }, { 50, 20, 0 },     { 255, 60, 0 },    { 255, 255, 255 },
@@ -554,6 +575,35 @@ void Message_FindMessageNES(PlayState* play, u16 textId) {
 #else
 
 void Message_FindMessagePAL(PlayState* play, u16 textId) {
+#if TARGET_PSP
+    Font* font = &play->msgCtx.font;
+    const PspMessageEntry* entries;
+    u32 count;
+    const PspMessageEntry* entry;
+
+    if (gSaveContext.language == LANGUAGE_GER) {
+        entries = gPspMessageEntries_ger;
+        count = gPspMessageEntryCount_ger;
+    } else if (gSaveContext.language == LANGUAGE_FRA) {
+        entries = gPspMessageEntries_fra;
+        count = gPspMessageEntryCount_fra;
+    } else {
+        entries = gPspMessageEntries_nes;
+        count = gPspMessageEntryCount_nes;
+    }
+
+    entry = PspMessage_Find(entries, count, textId);
+    if (entry == NULL) {
+        // Wie im Original: eine unbekannte textId faellt auf den ersten
+        // Eintrag zurueck, statt mit Muellversatz in die .z64 zu greifen.
+        PRINTF("Message not found!!! = %x\n", textId);
+        entry = &entries[0];
+    }
+
+    font->charTexBuf[0] = entry->typePos;
+    font->msgOffset = entry->offset;
+    font->msgLength = entry->length;
+#else
     const char* foundSeg;
     const char* nextSeg;
     Font* font = &play->msgCtx.font;
@@ -619,11 +669,22 @@ void Message_FindMessagePAL(PlayState* play, u16 textId) {
     }
     font->msgOffset = foundSeg - seg;
     font->msgLength = nextSeg - foundSeg;
+#endif
 }
 
 #endif
 
 void Message_FindCreditsMessage(PlayState* play, u16 textId) {
+#if TARGET_PSP
+    Font* font = &play->msgCtx.font;
+    const PspMessageEntry* entry = PspMessage_Find(gPspMessageEntries_staff, gPspMessageEntryCount_staff, textId);
+
+    if (entry != NULL) {
+        font->charTexBuf[0] = entry->typePos;
+        font->msgOffset = entry->offset;
+        font->msgLength = entry->length;
+    }
+#else
     const char* foundSeg;
     const char* nextSeg;
     const char* seg;
@@ -646,6 +707,7 @@ void Message_FindCreditsMessage(PlayState* play, u16 textId) {
         }
         messageTableEntry++;
     }
+#endif
 }
 
 void Message_SetTextColor(MessageContext* msgCtx, u16 colorParameter) {
@@ -4448,6 +4510,10 @@ void Message_Update(PlayState* play) {
 }
 
 void Message_SetTables(void) {
+#if TARGET_PSP
+    // Es gibt keine umschaltbaren Tabellenzeiger: die generierten Tabellen sind
+    // konstant, und den N64DD-Haken (B_80121220) gibt es hier ohnehin nicht.
+#else
 #if OOT_NTSC
     sJpnMessageEntryTablePtr = sJpnMessageEntryTable;
     sNesMessageEntryTablePtr = sNesMessageEntryTable;
@@ -4468,5 +4534,6 @@ void Message_SetTables(void) {
         B_80121220->unk_58(&sNesMessageEntryTablePtr, &sGerMessageEntryTablePtr, &sFraMessageEntryTablePtr,
                            &sStaffMessageEntryTablePtr);
     }
+#endif
 #endif
 }

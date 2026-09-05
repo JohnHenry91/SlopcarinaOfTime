@@ -8,6 +8,10 @@
 #include "font.h"
 #include "message.h"
 
+#if TARGET_PSP
+#include "psp_message_entries.h"
+#endif
+
 /**
  * Loads a texture from kanji for the requested `character` into the character texture buffer
  * at `codePointIndex`. The value of `character` is the SHIFT-JIS encoding of the character.
@@ -90,9 +94,27 @@ void Font_LoadOrderedFont(Font* font) {
         }
     }
 #elif OOT_PAL
+#if TARGET_PSP
+    // 0xFFFC ist die Nachricht, die die Reihenfolge des Zeichensatzes angibt.
+    // `_message_0xFFFC_nes` ist ein Linkersymbol aus dem Textsegment, das es
+    // hier nicht gibt -- siehe psp/include/psp_message_entries.h.
+    {
+        const PspMessageEntry* entry =
+            PspMessage_Find(gPspMessageEntries_nes, gPspMessageEntryCount_nes, 0xFFFC);
+
+        if (entry == NULL) {
+            PRINTF("Font_LoadOrderedFont: Nachricht 0xFFFC fehlt\n");
+            return;
+        }
+        font->msgOffset = entry->offset;
+        size = font->msgLength = entry->length;
+    }
+    (void)messageDataStart;
+#else
     messageDataStart = (const char*)_nes_message_data_staticSegmentStart;
     font->msgOffset = _message_0xFFFC_nes - messageDataStart;
     size = font->msgLength = _message_0xFFFD_nes - _message_0xFFFC_nes;
+#endif
     len = size;
     DMA_REQUEST_SYNC(font->msgBuf, (uintptr_t)_nes_message_data_staticSegmentRomStart + font->msgOffset, len,
                      "../z_kanfont.c", 122);

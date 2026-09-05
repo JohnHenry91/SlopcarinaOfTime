@@ -92,48 +92,6 @@ void Cutscene_StopManual(struct PlayState* play, CutsceneContext* csCtx) {
     (void)csCtx;
 }
 
-/* Real def: src/code/z_message.c (das Nachrichtensystem ist nicht im Build).
- *
- * Stand vorher als `void Message_GetState(void) {}` in phase2_stubs_gen.c --
- * und DAS war ein echter Fehler, kein harmloser Platzhalter: ein void-Stub
- * schreibt v0 nicht, der Aufrufer liest also den Restwert des vorigen Aufrufs.
- * Gemessen wurde -1. Die Folge:
- *
- *     if ((Message_GetState(&play->msgCtx) == TEXT_STATE_NONE) && ...)
- *
- * in Player_UpdateInterface war JEDES Frame falsch, der ganze Block wurde
- * uebersprungen, Interface_SetDoAction nie gerufen -- und auf dem A-Knopf stand
- * fuer immer die Beschriftung aus Interface_Init ("Attack").
- *
- * TEXT_STATE_NONE ist die ehrliche Antwort, solange es kein Nachrichtensystem
- * gibt: es ist nie eine Textbox offen. 386 Aufrufstellen im Spiel lesen diesen
- * Wert; sie alle bekamen bisher Muell.
- *
- * Die eigentliche Loesung waere z_message.c im Build. Bis dahin ist das hier
- * die richtige Antwort und nicht nur die bequeme.
- *
- * Dieselbe Falle wie Message_CloseTextbox weiter unten und wie der
- * Bruecken-Glitch aus Hardware-Sitzung 3 -- dort waren es Argumente, hier ist
- * es der Rueckgabewert. Ein `void`-Stub ist nur dann sicher, wenn der Aufrufer
- * WEDER Argumente uebergibt NOCH einen Rueckgabewert liest. */
-u8 Message_GetState(MessageContext* msgCtx) {
-    (void)msgCtx;
-    return TEXT_STATE_NONE;
-}
-
-/* Real def: src/code/z_message.c (the message system is not in the build; the
- * generated stub file already carries Message_StartTextbox, Message_GetState
- * and friends). Bg_Mizu_Water calls it when the Water Temple's water level
- * changes while a textbox is open. Returns void, and with no message system
- * there is no textbox to close, so a no-op is the whole behaviour -- but the
- * signature is written out rather than left as `void(void)`, because this file
- * includes play_state.h and a mismatching declaration would not compile, and
- * because a `void` stub whose caller passes arguments is the shape that already
- * cost this port the bridge glitch (hardware session 3). */
-void Message_CloseTextbox(struct PlayState* play) {
-    (void)play;
-}
-
 /* ===================================================================== *
  * Stubs, die einen WERT zurueckgeben muessen
  *
@@ -158,13 +116,6 @@ s32 FrameAdvance_Update(FrameAdvanceContext* frameAdvCtx, struct Input* input) {
     (void)frameAdvCtx;
     (void)input;
     return 1;
-}
-
-/* Real def: src/code/z_message.c (Nachrichtensystem nicht im Build). Fragt, ob
- * der Spieler die Textbox weiterblaettern will. Ohne Textboxen: nein. */
-u8 Message_ShouldAdvance(struct PlayState* play) {
-    (void)play;
-    return 0;
 }
 
 /* Real def: src/code/z_onepointdemo.c (Cutscene-Kameras nicht im Build).

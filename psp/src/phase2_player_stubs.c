@@ -49,7 +49,7 @@ void GetItem_Draw(void* play, s16 giDrawId) {}
  * returning NULL. */
 
 
-void Message_StartOcarina(void* play, u16 ocarinaActionId) {}
+/* Message_StartOcarina: nicht mehr gestubbt -- z_message.c ist im Build. */
 
 s16 OnePointCutscene_EndCutscene(void* play, s16 subCamId) {
     return 0;
