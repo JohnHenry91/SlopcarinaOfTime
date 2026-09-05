@@ -1040,6 +1040,10 @@ u8 Player_UpdateWeaponInfo(struct PlayState* play, ColliderQuad* collider, Weapo
 void Player_DrawGetItem(struct PlayState* play, Player* this);
 void Player_PostLimbDrawGameplay(struct PlayState* play, s32 limbIndex, Gfx** dList, Vec3s* rot, void* thisx);
 u32 Player_InitPauseDrawData(struct PlayState* play, u8* segment, SkelAnime* skelAnime);
+#if TARGET_PSP
+void Player_DrawPauseOnPage(struct PlayState* play, u8* segment, SkelAnime* skelAnime, Vec3f* pos, Vec3s* rot,
+                            f32 scale, s32 sword, s32 tunic, s32 shield, s32 boots);
+#endif
 void Player_DrawPause(struct PlayState* play, u8* segment, SkelAnime* skelAnime, Vec3f* pos, Vec3s* rot, f32 scale,
                       s32 sword, s32 tunic, s32 shield, s32 boots);
 

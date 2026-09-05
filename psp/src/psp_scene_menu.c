@@ -91,6 +91,7 @@ extern u32 gPspRoomCullRejFar;
 extern s32 gPspRoomCullZFar;
 extern s32 gPspRoomCullType;
 extern s32 gPspRoomCullDisable;
+extern int gPspKaleidoDrawPlayer;
 
 #include <stdio.h>
 #include <string.h>
@@ -291,6 +292,9 @@ static const PspRenderHack sHacks[] = {
     /* Kein Renderer-Hack, sondern ein Bewegungswerkzeug -- steht trotzdem
      * hier, weil dies die einzige Liste ist, die der User im Spiel erreicht. */
     { "Noclip: durch Waende/Boeden/Tueren", &gPspNoclip, 1 },
+    /* Aus = Link auf der Ausruestungsseite gar nicht zeichnen. Trennt in einem
+     * Schritt, ob das schwarze Rechteck dort zu seinem Zeichenweg gehoert. */
+    { "Pausenmenue: Link NICHT zeichnen", &gPspKaleidoDrawPlayer, 0 },
 };
 
 #define HACK_COUNT ((s32)(sizeof(sHacks) / sizeof(sHacks[0])))

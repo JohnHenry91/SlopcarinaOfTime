@@ -71,6 +71,15 @@ static u8 sEquipmentItemOffsets[] = {
 };
 
 void KaleidoScope_DrawEquipmentImage(PlayState* play, void* texture, u32 width, u32 height) {
+#if TARGET_PSP
+    /* Nichts zu zeichnen: Link steht jetzt selbst auf der Seite (siehe
+     * KaleidoScope_DrawPlayerWork), es gibt kein gerendertes Bild mehr, das
+     * hier als Textur aufgelegt werden muesste. */
+    (void)play;
+    (void)texture;
+    (void)width;
+    (void)height;
+#else
     PauseContext* pauseCtx = &play->pauseCtx;
     u8* curTexture;
     s32 vtxIndex;
@@ -134,9 +143,70 @@ void KaleidoScope_DrawEquipmentImage(PlayState* play, void* texture, u32 width, 
     }
 
     CLOSE_DISPS(play->state.gfxCtx, "../z_kaleido_equipment.c", 122);
+#endif
 }
 
+#if TARGET_PSP
+/* Halbiert die Frage "wer malt das schwarze Rechteck auf der
+ * Ausruestungsseite?" ohne Neubau: aus = Link wird gar nicht gezeichnet.
+ * Verschwindet das Rechteck damit, gehoert es zu seinem Zeichenweg; bleibt es,
+ * malt es jemand anderes. Umschaltbar auf der HACKS-Seite. */
+int gPspKaleidoDrawPlayer = 1;
+#endif
+
 void KaleidoScope_DrawPlayerWork(PlayState* play) {
+#if TARGET_PSP
+    if (!gPspKaleidoDrawPlayer) {
+        return;
+    }
+
+    /* Das Original rendert Link hier in einen eigenen 64x112-Puffer, den
+     * PreRender anschliessend als Textur auf die Seite kopiert. Ohne
+     * Render-to-Texture landete er stattdessen im echten Bildschirmpuffer --
+     * als Bildchen oben links in der Ecke, waehrend die Flaeche auf der Seite
+     * schwarz blieb. Genau das war zu sehen.
+     *
+     * Stattdessen direkt in den Koordinaten der Seite zeichnen. Andere
+     * Position und Skalierung als oben, weil dort in einen 64x112-Ausschnitt
+     * mit eigener Projektion gezeichnet wurde und hier in die Seite selbst.
+     * Zahlen aus reference/oot-psp-z2442.
+     *
+     * Vor PAUSE_STATE_OPENING_1 steht der Seitenraum noch nicht, deshalb der
+     * frueh gesetzte Riegel. */
+    PauseContext* pauseCtx = &play->pauseCtx;
+    Vec3f pos;
+    Vec3s rot;
+    f32 scale;
+
+    if (pauseCtx->state < PAUSE_STATE_OPENING_1) {
+        return;
+    }
+
+    if (LINK_AGE_IN_YEARS == YEARS_CHILD) {
+        pos.x = -31.0f;
+        pos.y = -48.0f;
+        pos.z = 4.0f;
+        scale = 0.016f;
+    } else if (CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD) != EQUIP_VALUE_SWORD_MASTER) {
+        pos.x = -30.0f;
+        pos.y = -58.0f;
+        pos.z = 5.0f;
+        scale = 0.019f;
+    } else {
+        pos.x = -30.0f;
+        pos.y = -54.0f;
+        pos.z = 5.0f;
+        scale = 0.017f;
+    }
+
+    rot.y = -468;
+    rot.x = rot.z = 0;
+    Player_DrawPauseOnPage(play, pauseCtx->playerSegment, &pauseCtx->playerSkelAnime, &pos, &rot, scale,
+                           SWORD_EQUIP_TO_PLAYER(CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD)),
+                           TUNIC_EQUIP_TO_PLAYER(CUR_EQUIP_VALUE(EQUIP_TYPE_TUNIC)),
+                           SHIELD_EQUIP_TO_PLAYER(CUR_EQUIP_VALUE(EQUIP_TYPE_SHIELD)),
+                           BOOTS_EQUIP_TO_PLAYER(CUR_EQUIP_VALUE(EQUIP_TYPE_BOOTS)));
+#else
     PauseContext* pauseCtx = &play->pauseCtx;
     Vec3f pos;
     Vec3s rot;
@@ -166,6 +236,7 @@ void KaleidoScope_DrawPlayerWork(PlayState* play) {
                      TUNIC_EQUIP_TO_PLAYER(CUR_EQUIP_VALUE(EQUIP_TYPE_TUNIC)),
                      SHIELD_EQUIP_TO_PLAYER(CUR_EQUIP_VALUE(EQUIP_TYPE_SHIELD)),
                      BOOTS_EQUIP_TO_PLAYER(CUR_EQUIP_VALUE(EQUIP_TYPE_BOOTS)));
+#endif
 }
 
 #ifndef AVOID_UB

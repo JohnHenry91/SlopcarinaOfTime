@@ -3793,16 +3793,6 @@ void KaleidoScope_Update(PlayState* play) {
             //! @bug messed up alignment, should match `ALIGN64`
             pauseCtx->playerSegment = (void*)(((uintptr_t)play->objectCtx.spaceStart + 0x30) & ~0x3F);
 
-#if TARGET_PSP
-            /* Der Render-Puffer fuer Links Abbild auf der Ausruestungsseite
-             * bleibt hier leer: KaleidoScope_SetupPlayerPreRender ist ohne
-             * PreRender ausgelassen (siehe dort). Ungenullt zeigte die Seite
-             * ein Rechteck aus Haldenmuell, was bei jedem spaeteren Blick auf
-             * das Menue wie ein Renderfehler aussaehe. Schwarz ist die
-             * ehrliche Anzeige fuer "hier wurde nichts gerendert". */
-            bzero(PAUSE_PLAYER_SEGMENT_RENDER_TEXTURE(pauseCtx->playerSegment),
-                  PAUSE_PLAYER_SEGMENT_RENDER_TEXTURE_SIZE);
-#endif
             size1 = Player_InitPauseDrawData(play, pauseCtx->playerSegment, &pauseCtx->playerSkelAnime);
             PRINTF(T("プレイヤー size1＝%x\n", "Player size1=%x\n"), size1);
 
