@@ -98,6 +98,18 @@ extern unsigned int gPspSegVirtNative9;
 extern unsigned int gPspSegVirtAmbiguous8;
 extern unsigned int gPspSegVirtAmbiguous9;
 extern unsigned int gPspSegVirtAmbiguousLast;
+extern unsigned int gPspSegVirtModuleNative;
+
+/* Die Grenzen des eigenen initialisierten Abbilds (.text/.rodata/.data).
+ * Linkersymbole, also immer richtig und zur Laufzeit gratis. .bss bleibt
+ * draussen: dort liegen die Spielarenen, und ein Zeiger dorthin ist kein
+ * einkompiliertes Asset. */
+extern char _ftext[];
+extern char __bss_start[];
+
+static inline int PspSegAddrInOwnModule(uintptr_t a) {
+    return a >= (uintptr_t)_ftext && a < (uintptr_t)__bss_start;
+}
 
 static inline void* PspSegmentedToVirtualDefensive(uintptr_t addr) {
     unsigned int segNum = SEGMENT_NUMBER(addr);
@@ -110,6 +122,22 @@ static inline void* PspSegmentedToVirtualDefensive(uintptr_t addr) {
     if (segNum == 8 || segNum == 9) {
         unsigned int off = SEGMENT_OFFSET(addr);
 
+        /* Herkunft schlaegt Schwellenwert -- dieselbe Regel wie in
+         * seg_addr() (psp/src/gfx/gfx_pc.c), aus demselben Grund und mit
+         * derselben Messung dahinter: im laufenden Spielbetrieb haben echte
+         * Segment-8/9-Verweise AUSNAHMSLOS Versatz 0 (1252 + 464 gezaehlt,
+         * null mit kleinem Versatz ungleich 0). Eine Adresse mit Versatz
+         * ungleich 0, die im initialisierten Abbild unseres eigenen Moduls
+         * liegt, ist also eine einkompilierte Konstante und kein Verweis.
+         *
+         * Beide Fassungen muessen zusammenbleiben: diese hier bedient die
+         * C-Seite (SEGMENTED_TO_VIRTUAL), die andere den
+         * Displaylisten-Interpreter, und ein Auseinanderlaufen hiesse, dass
+         * dieselbe Adresse je nach Weg auf zwei verschiedene Stellen zeigt. */
+        if (off != 0 && PspSegAddrInOwnModule(addr)) {
+            ++gPspSegVirtModuleNative;
+            return (void*)addr;
+        }
         if (off >= PSP_SEG89_NATIVE_MIN) {
             if (segNum == 8) {
                 ++gPspSegVirtNative8;

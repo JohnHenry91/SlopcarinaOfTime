@@ -2051,12 +2051,20 @@ static void import_texture_ia8(int tile) {
      * und Masse gehoeren deshalb in dieselbe Sonde. */
     {
         extern uint32_t gPspIa8Addr, gPspIa8Line, gPspIa8Size, gPspIa8W, gPspIa8H, gPspIa8Imports;
+        /* Auf den Verbinder verengt (24x16 = 384 Byte). Vorher hielt die
+         * Sonde den LETZTEN IA8-Import des Frames -- und das ist eine der
+         * Titelzeilen, die danach kommt. Eine Sonde, die den falschen
+         * Gegenstand misst, sieht aus wie eine Messung. */
+        if (LOADED_TEX(tile).size_bytes != 384) {
+            goto psp_ia8_probe_done;
+        }
         gPspIa8Addr = (uint32_t)(uintptr_t)LOADED_TEX(tile).addr;
         gPspIa8Line = rdp.texture_tile[tile].line_size_bytes;
         gPspIa8Size = LOADED_TEX(tile).size_bytes;
         gPspIa8W = width;
         gPspIa8H = height;
         gPspIa8Imports++;
+    psp_ia8_probe_done:;
     }
 #endif
 
@@ -6035,6 +6043,30 @@ unsigned int gPspSegAddrNative9 = 0;
 unsigned int gPspSegAmbiguous8 = 0;
 unsigned int gPspSegAmbiguous9 = 0;
 unsigned int gPspSegAmbiguousLast = 0;
+/* Siehe den langen Kommentar an der Zaehlstelle in seg_addr(). */
+unsigned int gPspSegLowZero8 = 0;
+unsigned int gPspSegLowZero9 = 0;
+unsigned int gPspSegLowNonzero8 = 0;
+unsigned int gPspSegLowNonzero9 = 0;
+unsigned int gPspSegLowNonzeroLast = 0;
+/* Wie oft die Herkunftspruefung (Adresse im eigenen Modulabbild) einen
+ * kleinen Versatz als nativ entschieden hat, und die letzte solche Adresse. */
+unsigned int gPspSegModuleNative = 0;
+unsigned int gPspSegModuleNativeLast = 0;
+
+/* Die Grenzen unseres eigenen initialisierten Abbilds: .text, .rodata und
+ * .data. Linkersymbole, also zur Laufzeit gratis und immer richtig -- anders
+ * als eine gepflegte Adressliste, die beim naechsten Bau veraltet waere.
+ *
+ * .bss bleibt bewusst draussen (__bss_start ist die obere Grenze): dort liegen
+ * die Spielarenen, aus denen der Heap bedient wird, und ein Zeiger dorthin ist
+ * kein einkompiliertes Asset. */
+extern char _ftext[];
+extern char __bss_start[];
+
+static inline int gfx_addr_in_own_module(uintptr_t a) {
+    return a >= (uintptr_t)_ftext && a < (uintptr_t)__bss_start;
+}
 #endif
 
 static inline void *seg_addr(uintptr_t w1) {
@@ -6078,6 +6110,34 @@ static inline void *seg_addr(uintptr_t w1) {
          * the start of RAM, but it silently misread every segment-9 reference
          * as a pointer -- which is what sent the interpreter wandering
          * through 0x0900xxxx once the segment-8 half was fixed. */
+        /* HERKUNFT SCHLAEGT SCHWELLENWERT.
+         *
+         * Ein Versatz von 0 ist die kanonische Form eines dynamischen
+         * Segments -- Links Augen- und Mundtexturen -- und wird oben bzw.
+         * unten als Segment aufgeloest. Alles andere mit KLEINEM Versatz war
+         * bisher geraten: unter 64 KB galt als Segmentverweis, und genau
+         * daran sind die 25 Texturen am Anfang von title_static gescheitert
+         * (0x09004a50 wurde zu gSegments[9] + 0x4a50).
+         *
+         * Gemessen im laufenden Spielbetrieb, mit gezeichnetem Link, also mit
+         * echtem Segment-8/9-Verkehr: 1252 + 464 Verweise mit Versatz 0, und
+         * NULL mit kleinem Versatz ungleich 0. Dieselbe Beobachtung, auf der
+         * reference/oot-psp-z2442 seine Regel baut
+         * (gfx_addr_looks_segmented). Eine Adresse mit Versatz ungleich 0, die
+         * im initialisierten Abbild UNSERES EIGENEN MODULS liegt, ist deshalb
+         * eine einkompilierte Textur und kein Verweis -- das ist Herkunft,
+         * keine Vermutung.
+         *
+         * Der Zaehler unten haelt jede solche Entscheidung fest, und
+         * gPspSegLowNonzero* zaehlt weiter jeden kleinen Versatz ungleich 0
+         * AUSSERHALB des Moduls. Taucht dort je Verkehr auf, ist die Annahme
+         * zu pruefen, statt sie stillschweigend weiterzutragen. */
+        if ((segNum == 8 || segNum == 9) && SEGMENT_OFFSET(w1) != 0 &&
+            gfx_addr_in_own_module(w1)) {
+            ++gPspSegModuleNative;
+            gPspSegModuleNativeLast = (uint32_t)w1;
+            return (void *)w1;
+        }
         if ((segNum == 8 || segNum == 9)
             && SEGMENT_OFFSET(w1) >= PSP_SEG89_NATIVE_MIN) {
             if (segNum == 8) {
@@ -6099,6 +6159,41 @@ static inline void *seg_addr(uintptr_t w1) {
                 ++gPspSegAmbiguous9;
             }
             gPspSegAmbiguousLast = (uint32_t)w1;
+        }
+        /* Der Bereich UNTERHALB des Zweifelsbands, aufgeteilt nach Versatz 0
+         * und Versatz ungleich 0.
+         *
+         * Das ist die Zahl, an der die Regel haengt. Die Referenz
+         * (reference/oot-psp-z2442, gfx_addr_looks_segmented) behandelt
+         * "Versatz 0 bei belegtem Segment" als DIE kanonische Form eines
+         * dynamischen Segments -- Links Augen- und Mundtexturen -- und
+         * entscheidet alles andere ueber die HERKUNFT der Adresse. Traefe das
+         * hier auch zu, waere die Unterscheidung exakt statt geraten, und die
+         * Pflaster in z_play.c und der Dateiauswahl waeren ueberfluessig.
+         *
+         * Bleibt gPspSegLowNonzero9 bei null, waehrend gPspSegLowZero9 zaehlt,
+         * ist das der Beweis. Zaehlt es, sagt gPspSegLowNonzeroLast, welche
+         * Adresse dagegen spricht -- und die ist dann einzeln zu erklaeren,
+         * nicht wegzumitteln. */
+        if (segNum == 8 || segNum == 9) {
+            uint32_t off = SEGMENT_OFFSET(w1);
+
+            if (off < PSP_SEG89_AMBIGUOUS_MIN) {
+                if (off == 0) {
+                    if (segNum == 8) {
+                        ++gPspSegLowZero8;
+                    } else {
+                        ++gPspSegLowZero9;
+                    }
+                } else {
+                    if (segNum == 8) {
+                        ++gPspSegLowNonzero8;
+                    } else {
+                        ++gPspSegLowNonzero9;
+                    }
+                    gPspSegLowNonzeroLast = (uint32_t)w1;
+                }
+            }
         }
 #endif
         return (void *)(gSegments[segNum] + SEGMENT_OFFSET(w1));

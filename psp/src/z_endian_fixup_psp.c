@@ -25,6 +25,9 @@ unsigned int gPspSegVirtNative9;
 unsigned int gPspSegVirtAmbiguous8;
 unsigned int gPspSegVirtAmbiguous9;
 unsigned int gPspSegVirtAmbiguousLast;
+/* Wie oft die Herkunftspruefung in PspSegmentedToVirtualDefensive einen
+ * kleinen Versatz als nativ entschieden hat -- siehe segmented_address.h. */
+unsigned int gPspSegVirtModuleNative;
 
 /* Counts scene/room transitions refused by PSP_BLOCK_SCENE_TRANSITIONS
  * (src/code/z_play.c). Non-zero means the player is deliberately pinned in the

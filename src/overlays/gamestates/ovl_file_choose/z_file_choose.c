@@ -1569,38 +1569,18 @@ void FileSelect_ConfigModeDraw(GameState* thisx) {
     Gfx_SetupDL_42Opa(this->state.gfxCtx);
 
 #if TARGET_PSP
-    /* Segmente 8 und 9 leeren, BEVOR hier einkompilierte Texturen gezeichnet
-     * werden. Dieselbe Massnahme wie am Raum/Aktor-Uebergang in z_play.c, aus
-     * demselben Grund.
+    /* Hier standen einmal gSPSegment(8, NULL) / gSPSegment(9, NULL), weil die
+     * 25 Texturen am Anfang von title_static durch gSegments[9] aufgeloest
+     * wurden (0x09004a50 -> gSegments[9] + 0x4a50, als Rauschen sichtbar).
      *
-     * Der PSP-Arbeitsspeicher liegt bei 0x08800000..0x09FFFFFF, jeder native
-     * Zeiger traegt also 0x08 oder 0x09 im obersten Byte -- genau das
-     * Bitmuster einer N64-Segmentnummer 8 oder 9. seg_addr() unterscheidet
-     * die beiden am Betrag des Versatzes: alles unter 64 KB gilt als
-     * Segmentverweis. Die Texturen aus title_static.c liegen aber am ANFANG
-     * des Moduls, 25 von 158 unterhalb dieser Schwelle -- und solange
-     * gSegments[9] gesetzt ist, werden genau die durch das Segment aufgeloest
-     * und landen irgendwo im Heap.
+     * Nicht mehr noetig: seg_addr() entscheidet das jetzt an der HERKUNFT der
+     * Adresse -- liegt sie im initialisierten Abbild unseres eigenen Moduls,
+     * ist sie ein Zeiger und kein Verweis. Gemessen im Spielbetrieb: echte
+     * Segment-8/9-Verweise haben ausnahmslos Versatz 0.
      *
-     * Am laufenden Spiel nachgerechnet: gFileSelConnectorTex liegt bei
-     * 0x09004a50, gSegments[9] stand auf 0x0957a1c0, und der Texturimport
-     * bekam 0x0957ec10 = 0x0957a1c0 + 0x4a50. Die Sonde im IA8-Pfad hat genau
-     * diese Adresse gemeldet, bei sonst korrekten Massen (24x16, 384 Byte) --
-     * die Daten waren also richtig vermessen und nur von der falschen Stelle
-     * geholt.
-     *
-     * Sichtbar war das als Rauschen: der Verbinder neben einem belegten
-     * Spielstand, die sechs Medaillons, und im Optionsmenue die ganze obere
-     * Haelfte (Z-Targeting, Hold/Switch, SOUND, Stereo/Mono/Headset/Surround).
-     * LANGUAGE und CHECK BRIGHTNESS liegen oberhalb der Schwelle und waren
-     * immer richtig -- daran ist die Grenze im Bild abzulesen.
-     *
-     * Der Schwellenwert selbst bleibt, wo er ist: echte Segment-9-Verweise
-     * stehen bei kleinen Versaetzen, ihn zu senken wuerde die andere Haelfte
-     * kaputt machen. Die Zweideutigkeit wird stattdessen dort beseitigt, wo
-     * sie entsteht. */
-    gSPSegment(POLY_OPA_DISP++, 0x08, NULL);
-    gSPSegment(POLY_OPA_DISP++, 0x09, NULL);
+     * Der Kommentar bleibt statt spurlos zu verschwinden, weil das Pflaster
+     * hier absichtlich entfernt wurde und sein Verschwinden sonst wie ein
+     * Versehen aussaehe. */
 #endif
 
     FileSelect_SetView(this, 0.0f, 0.0f, 64.0f);
@@ -2031,38 +2011,18 @@ void FileSelect_SelectModeDraw(GameState* thisx) {
     Gfx_SetupDL_42Opa(this->state.gfxCtx);
 
 #if TARGET_PSP
-    /* Segmente 8 und 9 leeren, BEVOR hier einkompilierte Texturen gezeichnet
-     * werden. Dieselbe Massnahme wie am Raum/Aktor-Uebergang in z_play.c, aus
-     * demselben Grund.
+    /* Hier standen einmal gSPSegment(8, NULL) / gSPSegment(9, NULL), weil die
+     * 25 Texturen am Anfang von title_static durch gSegments[9] aufgeloest
+     * wurden (0x09004a50 -> gSegments[9] + 0x4a50, als Rauschen sichtbar).
      *
-     * Der PSP-Arbeitsspeicher liegt bei 0x08800000..0x09FFFFFF, jeder native
-     * Zeiger traegt also 0x08 oder 0x09 im obersten Byte -- genau das
-     * Bitmuster einer N64-Segmentnummer 8 oder 9. seg_addr() unterscheidet
-     * die beiden am Betrag des Versatzes: alles unter 64 KB gilt als
-     * Segmentverweis. Die Texturen aus title_static.c liegen aber am ANFANG
-     * des Moduls, 25 von 158 unterhalb dieser Schwelle -- und solange
-     * gSegments[9] gesetzt ist, werden genau die durch das Segment aufgeloest
-     * und landen irgendwo im Heap.
+     * Nicht mehr noetig: seg_addr() entscheidet das jetzt an der HERKUNFT der
+     * Adresse -- liegt sie im initialisierten Abbild unseres eigenen Moduls,
+     * ist sie ein Zeiger und kein Verweis. Gemessen im Spielbetrieb: echte
+     * Segment-8/9-Verweise haben ausnahmslos Versatz 0.
      *
-     * Am laufenden Spiel nachgerechnet: gFileSelConnectorTex liegt bei
-     * 0x09004a50, gSegments[9] stand auf 0x0957a1c0, und der Texturimport
-     * bekam 0x0957ec10 = 0x0957a1c0 + 0x4a50. Die Sonde im IA8-Pfad hat genau
-     * diese Adresse gemeldet, bei sonst korrekten Massen (24x16, 384 Byte) --
-     * die Daten waren also richtig vermessen und nur von der falschen Stelle
-     * geholt.
-     *
-     * Sichtbar war das als Rauschen: der Verbinder neben einem belegten
-     * Spielstand, die sechs Medaillons, und im Optionsmenue die ganze obere
-     * Haelfte (Z-Targeting, Hold/Switch, SOUND, Stereo/Mono/Headset/Surround).
-     * LANGUAGE und CHECK BRIGHTNESS liegen oberhalb der Schwelle und waren
-     * immer richtig -- daran ist die Grenze im Bild abzulesen.
-     *
-     * Der Schwellenwert selbst bleibt, wo er ist: echte Segment-9-Verweise
-     * stehen bei kleinen Versaetzen, ihn zu senken wuerde die andere Haelfte
-     * kaputt machen. Die Zweideutigkeit wird stattdessen dort beseitigt, wo
-     * sie entsteht. */
-    gSPSegment(POLY_OPA_DISP++, 0x08, NULL);
-    gSPSegment(POLY_OPA_DISP++, 0x09, NULL);
+     * Der Kommentar bleibt statt spurlos zu verschwinden, weil das Pflaster
+     * hier absichtlich entfernt wurde und sein Verschwinden sonst wie ein
+     * Versehen aussaehe. */
 #endif
 
     FileSelect_SetView(this, 0.0f, 0.0f, 64.0f);
