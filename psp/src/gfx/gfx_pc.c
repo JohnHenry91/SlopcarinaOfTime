@@ -4337,6 +4337,39 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx) {
                         *dst = &tmp;
                         break;
                     }
+                    case CC_0:
+                        /* NICHT anfassen. Dieser Eingangs-Steckplatz gehoert
+                         * der ANDEREN Zeile.
+                         *
+                         * num_inputs ist das Maximum ueber BEIDE Zeilen, und
+                         * die Schleife setzt in jedem Durchlauf Farbe UND
+                         * Alpha. Hat die Farbzeile mehr Eingaenge als die
+                         * Alphazeile -- der haeufigste Fall ueberhaupt, z.B.
+                         * (PRIM-ENV)*TEXEL0+ENV mit Alpha TEXEL0*PRIM --, dann
+                         * steht in shader_input_mapping[1][1] die Null aus der
+                         * Initialisierung `{{0}}`, und CC_0 IST 0. Das fiel
+                         * bisher in `default` und ueberschrieb das im ersten
+                         * Durchlauf korrekt gefundene PRIM-Alpha mit Weiss.
+                         *
+                         * Wirkung: jede Primaerfarben-Deckkraft war wirkungslos,
+                         * alles wurde voll deckend gezeichnet. In der
+                         * Dateiauswahl hiess das: die Namensfelder und
+                         * Verbinder leerer Spielstaende (Alpha 0) standen als
+                         * blaue Balken und Rauschkaestchen im Bild, der zweite
+                         * Titel lag als Geisterschrift ueber dem ersten, und
+                         * die Yes/Quit-Knoepfe verdeckten Copy/Erase -- sie
+                         * teilen sich dieselben Vierecke und werden zuletzt
+                         * gezeichnet.
+                         *
+                         * `color` und `alpha_src` stehen beide schon auf Weiss;
+                         * eine Zeile ohne eigene Eingaenge bekommt es also
+                         * weiterhin, ohne dass eine andere Zeile es ihr
+                         * wegnimmt. Genau dieselbe Klasse wie der Fehler, den
+                         * der Kommentar oben beschreibt (k == 1 traf `default`
+                         * und machte jede I-Textur grau) -- dort wurde die
+                         * Aufteilung in zwei Ziele nachgeholt, das
+                         * Ueberschreiben durch ein spaeteres j blieb. */
+                        break;
                     default:
                         *dst = &white;
                         break;
