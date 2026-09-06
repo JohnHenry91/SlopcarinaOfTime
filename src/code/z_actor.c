@@ -2916,13 +2916,6 @@ void Actor_DrawAll(PlayState* play, ActorContext* actorCtx) {
 
     invisibleActorCounter = 0;
 
-#if TARGET_PSP
-    /* Reset the shared limb-draw call guard (z_skelanime.c) once per frame --
-     * see that file's comment for why a per-call-site depth cap alone isn't
-     * enough against a corrupted/cyclic limb tree. */
-    { extern unsigned int gPspSkelLimbCallCount; gPspSkelLimbCallCount = 0; }
-#endif
-
     OPEN_DISPS(play->state.gfxCtx, "../z_actor.c", 6336);
 
     actorListEntry = &actorCtx->actorLists[0];

@@ -498,6 +498,26 @@ void Graph_Update(GraphicsContext* gfxCtx, GameState* gameState) {
     PSP_DIAG_FIRST("gu-thga");
 
 #if TARGET_PSP
+    /* Reset the shared limb-draw call guard (z_skelanime.c) here, at the one
+     * point that is reached once per frame in EVERY game state -- not in
+     * Actor_DrawAll, where it sat before.
+     *
+     * Actor_DrawAll does not run while the pause menu is up: Play_Draw takes
+     * the `goto Play_Draw_DrawOverlayElements` branch and skips the whole
+     * world. The counter therefore never got cleared there, while Link on the
+     * equipment page kept adding his ~20 limb calls per frame -- so it crossed
+     * the 2000 cap after about a hundred menu frames and every limb-draw
+     * function returned immediately from then on. Measured on the running game
+     * (build sep 05 19:55:18): the frame the counter passed 2000 is the frame
+     * Player_DrawPauseOnPage's contribution dropped from 480 bytes to 192, and
+     * all that survived on screen was the Goron bracelet -- which
+     * Player_DrawImpl emits as a plain display list AFTER the skeleton, past
+     * the guard. That was the "Link verschwindet nach ~8 Sekunden" bug.
+     *
+     * Graph_InitTHGA above is the frame boundary for the display-list arena;
+     * this is the same boundary for the guard. */
+    { extern unsigned int gPspSkelLimbCallCount; gPspSkelLimbCallCount = 0; }
+
     /* PadMgr still gets its once-per-frame tick as a direct call (no real
      * PadMgr thread on PSP to consume a queued message -- plan decision
      * #4), unchanged from Phase 1. AudioMgr (now enabled, see main.c) is

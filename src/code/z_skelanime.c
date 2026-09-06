@@ -26,27 +26,26 @@
  * same subtree) can still explore an exponential number of calls within a
  * bounded depth, causing an effectively-infinite hang despite never
  * exceeding a depth cap. This counter is shared across all six functions and
- * reset once per frame (Actor_DrawAll, z_actor.c) rather than per-call, so it
- * catches runaway *total* work regardless of whether it's deep or wide. */
+ * reset once per frame rather than per-call, so it catches runaway *total*
+ * work regardless of whether it's deep or wide.
+ *
+ * The reset lives in Graph_Update (graph.c), NOT in Actor_DrawAll where it
+ * sat originally. Actor_DrawAll is skipped entirely while the pause menu is
+ * up, so the counter used to climb without ever clearing and tripped this cap
+ * after about a hundred menu frames -- that was the "Link on the equipment
+ * page disappears after a few seconds" bug, measured on the running game.
+ * Graph_Update is the one point reached once per frame in every game state.
+ * If this reset is ever moved again, it has to stay on that boundary. */
 unsigned int gPspSkelLimbCallCount = 0;
-/* TEMPORARY diagnostic: sparse heartbeat (count==1/500/1000/1500) plus a
- * trip-fired log, to tell whether a hang inside Actor_DrawAll is actually
- * this guard slowly climbing (proves per-call work got expensive, or a
- * genuinely huge/corrupted tree) vs. never starting at all (proves the hang
- * is elsewhere in Player_Draw before any limb gets walked). Sparse on
- * purpose -- file-log overhead itself perturbs this port's timing-sensitive
- * bugs (see project memory). Remove once resolved. */
+/* The sparse heartbeat log that used to sit here (count==1/500/1000/1500) is
+ * gone: it was for a hang investigation inside Actor_DrawAll that is long
+ * resolved, and it cost a sprintf plus a file write on several frames of
+ * ordinary gameplay -- log overhead perturbs this port's timing-sensitive
+ * bugs (see project memory). The trip log stays: with the reset on the frame
+ * boundary it should now never fire, so if it does, it means something real. */
 #define PSP_SKEL_LIMB_CALL_GUARD(returnExpr)                                                    \
     do {                                                                                        \
         ++gPspSkelLimbCallCount;                                                                \
-        if (gPspSkelLimbCallCount == 1 || gPspSkelLimbCallCount == 500 ||                       \
-            gPspSkelLimbCallCount == 1000 || gPspSkelLimbCallCount == 1500) {                   \
-            extern void PspDebugLogCheckpoint(const char* name);                                \
-            char pspSkelLimbMsg[32];                                                            \
-            extern int sprintf(char* str, const char* format, ...);                             \
-            sprintf(pspSkelLimbMsg, "skelLimbCall=%u", gPspSkelLimbCallCount);                  \
-            PspDebugLogCheckpoint(pspSkelLimbMsg);                                              \
-        }                                                                                        \
         if (gPspSkelLimbCallCount > 2000) {                                                     \
             if (gPspSkelLimbCallCount == 2001) {                                                \
                 extern void PspDebugLogCheckpoint(const char* name);                            \
