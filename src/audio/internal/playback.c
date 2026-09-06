@@ -187,6 +187,20 @@ void Audio_NoteInit(Note* note) {
                        &note->playbackState.adsrVolScaleUnused);
     }
 
+#if TARGET_PSP
+    /* Which of the two AdsrSettings above was used decides the byte order of
+     * the envelope it points at -- see Audio_AdsrReadEnvelopeS16 (effects.c).
+     * Must come AFTER Audio_AdsrInit: that call clears action.asByte, and this
+     * flag lives in one of its bits. */
+    {
+        SequenceLayer* layer = note->playbackState.parentLayer;
+        const AdsrSettings* settings =
+            (layer->adsr.decayIndex == 0) ? &layer->channel->adsr : &layer->adsr;
+
+        note->playbackState.adsr.action.s.envelopeBigEndian = settings->envelopeBigEndian;
+    }
+#endif
+
     note->playbackState.unk_04 = 0;
     note->playbackState.adsr.action.s.state = ADSR_STATE_INITIAL;
     note->sampleState = gDefaultNoteSampleState;

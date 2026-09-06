@@ -372,6 +372,10 @@ void AudioSeq_InitSequenceChannel(SequenceChannel* channel) {
     channel->someOtherPriority = 1;
     channel->delay = 0;
     channel->adsr.envelope = gDefaultEnvelope;
+    #if TARGET_PSP
+    /* gDefaultEnvelope ist einkompiliert, also native Byteordnung */
+    channel->adsr.envelopeBigEndian = false;
+    #endif
     channel->adsr.decayIndex = 0xF0;
     channel->adsr.sustain = 0;
     channel->vibratoRateTarget = 0x800;
@@ -950,6 +954,10 @@ s32 AudioSeq_SeqLayerProcessScriptStep2(SequenceLayer* layer) {
             case ASEQ_OP_LAYER_ENV:
                 cmdArg16 = AudioSeq_ScriptReadS16(state);
                 layer->adsr.envelope = (EnvelopePoint*)(seqPlayer->seqData + cmdArg16);
+                #if TARGET_PSP
+                /* Huellkurve liegt IN den Sequenzdaten (roher big-endian Bytestrom) */
+                layer->adsr.envelopeBigEndian = true;
+                #endif
                 FALLTHROUGH;
             case ASEQ_OP_LAYER_RELEASERATE:
                 layer->adsr.decayIndex = AudioSeq_ScriptReadU8(state);
@@ -1035,6 +1043,10 @@ s32 AudioSeq_SeqLayerProcessScriptStep4(SequenceLayer* layer, s32 cmd) {
 
             tunedSample = &drum->tunedSample;
             layer->adsr.envelope = drum->envelope;
+            #if TARGET_PSP
+            /* aus dem Soundfont, den psp-gcc little-endian erzeugt */
+            layer->adsr.envelopeBigEndian = false;
+            #endif
             layer->adsr.decayIndex = drum->adsrDecayIndex;
             if (!layer->ignoreDrumPan) {
                 layer->pan = drum->pan;
@@ -1336,6 +1348,10 @@ u8 AudioSeq_GetInstrument(SequenceChannel* channel, u8 instId, Instrument** inst
     }
 
     adsr->envelope = inst->envelope;
+    #if TARGET_PSP
+    /* aus dem Soundfont, den psp-gcc little-endian erzeugt */
+    adsr->envelopeBigEndian = false;
+    #endif
     adsr->decayIndex = inst->adsrDecayIndex;
     *instOut = inst;
 
@@ -1554,6 +1570,10 @@ void AudioSeq_SequenceChannelProcessScript(SequenceChannel* channel) {
                 case ASEQ_OP_CHAN_ENV:
                     cmdArgU16 = (u16)cmdArgs[0];
                     channel->adsr.envelope = (EnvelopePoint*)&seqPlayer->seqData[cmdArgU16];
+                    #if TARGET_PSP
+                    /* Huellkurve liegt IN den Sequenzdaten (roher big-endian Bytestrom) */
+                    channel->adsr.envelopeBigEndian = true;
+                    #endif
                     break;
 
                 case ASEQ_OP_CHAN_RELEASERATE:

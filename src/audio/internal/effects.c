@@ -254,6 +254,44 @@ void Audio_AdsrInit(AdsrState* adsr, EnvelopePoint* envelope, s16* volOut) {
     // removed, but the function parameter was forgotten and remains.)
 }
 
+
+#if TARGET_PSP
+/* An envelope point is two s16s, and where the envelope CAME FROM decides
+ * their byte order.
+ *
+ * Envelopes reached through a soundfont (inst->envelope, drum->envelope) and
+ * gDefaultEnvelope are fine: this port compiles its soundfonts with psp-gcc
+ * and links gDefaultEnvelope into the program, so both are already
+ * little-endian. But ASEQ_OP_LAYER_ENVELOPE and ASEQ_OP_CHAN_ENV point the
+ * envelope straight INTO THE SEQUENCE DATA, which is the ROM's own byte
+ * stream and therefore big-endian -- seqplayer.c reads the rest of that
+ * stream with hand-rolled shift/mask code and never notices, but an
+ * EnvelopePoint is a typed struct and is read natively.
+ *
+ * Measured before the fix, on the SFX player (the sequence that uses those
+ * two opcodes, which is why only sound effects were affected and the music
+ * was fine): the standard point (delay 1, arg 32700 = 0x7FBC) arrived as
+ * delay 0x0100 = 256 and arg 0xBC7F = -17281. Audio_AdsrUpdate squares the
+ * target, so -17281/32767 became 0.2781 instead of 0.9959, approached over
+ * 256 ticks instead of one. Every sound effect therefore crawled towards a
+ * quarter of its intended volume and was over long before it got there --
+ * the long-standing "Link's sounds are far too quiet" report.
+ *
+ * Ported from reference/oot-psp-z2442, which carries the same flag
+ * (AdsrSettings.envelopeBigEndian) for the same reason. */
+static s16 Audio_AdsrReadEnvelopeS16(AdsrState* adsr, s16 value) {
+    if (adsr->action.s.envelopeBigEndian) {
+        u16 raw = (u16)value;
+
+        return (s16)((raw << 8) | (raw >> 8));
+    }
+
+    return value;
+}
+#else
+#define Audio_AdsrReadEnvelopeS16(adsr, value) (value)
+#endif
+
 /**
  * original name: Nas_EnvProcess
  */
@@ -276,7 +314,7 @@ f32 Audio_AdsrUpdate(AdsrState* adsr) {
         retry:;
             FALLTHROUGH;
         case ADSR_STATE_LOOP:
-            adsr->delay = adsr->envelope[adsr->envIndex].delay;
+            adsr->delay = Audio_AdsrReadEnvelopeS16(adsr, adsr->envelope[adsr->envIndex].delay);
             switch (adsr->delay) {
                 case ADSR_DISABLE:
                     adsr->action.s.state = ADSR_STATE_DISABLED;
@@ -287,7 +325,7 @@ f32 Audio_AdsrUpdate(AdsrState* adsr) {
                     break;
 
                 case ADSR_GOTO:
-                    adsr->envIndex = adsr->envelope[adsr->envIndex].arg;
+                    adsr->envIndex = Audio_AdsrReadEnvelopeS16(adsr, adsr->envelope[adsr->envIndex].arg);
                     goto retry;
 
                 case ADSR_RESTART:
@@ -299,7 +337,8 @@ f32 Audio_AdsrUpdate(AdsrState* adsr) {
                     if (adsr->delay == 0) {
                         adsr->delay = 1;
                     }
-                    adsr->target = adsr->envelope[adsr->envIndex].arg / 32767.0f;
+                    adsr->target =
+                        Audio_AdsrReadEnvelopeS16(adsr, adsr->envelope[adsr->envIndex].arg) / 32767.0f;
                     adsr->target = SQ(adsr->target);
                     adsr->velocity = (adsr->target - adsr->current) / adsr->delay;
                     adsr->action.s.state = ADSR_STATE_FADE;
