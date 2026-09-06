@@ -7,14 +7,7 @@
 #include "message.h"
 #include "camera.h"
 
-/* Real def: src/code/z_demo.c (the cutscene system, not ported). Referenced by
- * the real src/code/z_kankyo.c, which sets it in Environment_Init. Nothing
- * reads it while z_demo.c is out of the build -- the readers are all in
- * z_demo.c and db_camera.c -- so a plain definition with the same type is the
- * whole requirement here. Defining it (rather than --defsym'ing it to an
- * address) keeps the type visible to the compiler: a u8 write through a wrongly
- * sized symbol would smash the three bytes after it. */
-u8 gUseCutsceneCam;
+/* gUseCutsceneCam PROMOTED: src/code/z_demo.c ist jetzt im Build. */
 
 /* --- Phase 3: pulled in by the first world actor (En_Kusa) ----------------
  * This used to be a pair: EffectSsKakera_Spawn beside it, so cut grass produced
@@ -47,14 +40,8 @@ s32 OnePointCutscene_Attention(struct PlayState* play, struct Actor* actor) {
     return 0; /* CAM_ID_NONE */
 }
 
-/* Real defs: src/code/z_demo.c (not in the build). Bg_Toki_Swd and the Bg_Haka
- * family write them when they hand a cutscene to csCtx. Defined with their real
- * u16 type rather than as a char[] placeholder for the reason given at the top
- * of this file: a write through a wrongly sized symbol takes the storage next
- * to it with it. */
-u16 gCamAtSplinePointsAppliedFrame;
-u16 gCamEyePointAppliedFrame;
-u16 gCamAtPointAppliedFrame;
+/* gCamAtSplinePointsAppliedFrame / gCamEyePointAppliedFrame /
+ * gCamAtPointAppliedFrame PROMOTED: src/code/z_demo.c ist jetzt im Build. */
 
 /* Cutscene scripts that live in scene data.
  *
@@ -78,19 +65,8 @@ u16 gCamAtPointAppliedFrame;
  * be duplicate symbols. The empty-script reasoning above is kept because it
  * still applies to any future stub of this kind. */
 
-/* Boss_Sst brackets its intro with these two. Real defs: src/code/z_demo.c
- * (not in the build). Both return void, so a no-op is the whole behaviour --
- * the only consequence is that the boss's cutscene camera never runs, which is
- * already true of every cutscene here. Placed in this file rather than in
- * phase2_stubs_gen.c because that one is regenerated. */
-void Cutscene_StartManual(struct PlayState* play, CutsceneContext* csCtx) {
-    (void)play;
-    (void)csCtx;
-}
-void Cutscene_StopManual(struct PlayState* play, CutsceneContext* csCtx) {
-    (void)play;
-    (void)csCtx;
-}
+/* Cutscene_StartManual / Cutscene_StopManual PROMOTED: src/code/z_demo.c ist
+ * jetzt im Build, Boss_Sst bekommt seine echte Intro-Klammer. */
 
 /* ===================================================================== *
  * Stubs, die einen WERT zurueckgeben muessen
@@ -132,19 +108,8 @@ s16 OnePointCutscene_Init(struct PlayState* play, s16 csId, s16 timer, struct Ac
     return SUB_CAM_ID_DONE;
 }
 
-/* Real def: src/code/z_camera.c-Umfeld (Cutscene-Kamerapfade). z_camera.c sagt
- * im Kommentar an der Aufrufstelle: "function returns 1 if at the end". Ohne
- * Cutscene-Pfade ist der Pfad sofort zu Ende -- 0 hiesse "laeuft noch" und
- * wuerde die Aufrufer endlos interpolieren lassen. */
-s32 func_800BB2B4(void* pos, f32* roll, f32* fov, void* point, s16* keyFrame, f32* curFrame) {
-    (void)pos;
-    (void)roll;
-    (void)fov;
-    (void)point;
-    (void)keyFrame;
-    (void)curFrame;
-    return 1;
-}
+/* func_800BB2B4 PROMOTED: die echten Kamerabahnen stehen in
+ * src/code/z_cutscene_spline.c, jetzt im Build. */
 
 /* Real def: src/code/z_jpeg.c. Aufgerufen aus Room_DecodeJpeg:
  *

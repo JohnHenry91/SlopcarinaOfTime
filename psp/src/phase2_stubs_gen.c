@@ -60,11 +60,6 @@
  * real ones. */
 void* TransitionTile_Init(void* thisx) { return thisx; }
 
-void Cutscene_HandleConditionalTriggers(void) {}
-void Cutscene_HandleEntranceTriggers(void) {}
-void Cutscene_InitContext(void) {}
-void Cutscene_UpdateManual(void) {}
-void Cutscene_UpdateScripted(void) {}
 void DebugDisplay_DrawObjects(void) {}
 void DebugDisplay_Init(void) {}
 /* Promoted to the real src/code/z_bg_item.c (Phase 3, enabled by the first

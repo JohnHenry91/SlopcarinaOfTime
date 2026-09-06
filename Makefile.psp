@@ -111,6 +111,9 @@ PSP_C_FILES += src/overlays/gamestates/ovl_file_choose/z_file_nameset_data.c
 PSP_C_FILES += src/code/z_sram.c
 PSP_C_FILES += src/code/z_inventory.c
 PSP_C_FILES += src/code/z_play.c
+# Cutscene-Interpreter (z_demo.c) plus die Spline-Kamerabahnen, die er ruft.
+PSP_C_FILES += src/code/z_demo.c
+PSP_C_FILES += src/code/z_cutscene_spline.c
 PSP_C_FILES += psp/src/z_actor_dlftbls_psp.c
 PSP_C_FILES += psp/src/z_endian_fixup_psp.c
 

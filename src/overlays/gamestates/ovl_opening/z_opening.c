@@ -18,91 +18,31 @@
 void TitleSetup_SetupTitleScreen(TitleSetupState* this) {
     gSaveContext.gameMode = GAMEMODE_TITLE_SCREEN;
     this->state.running = false;
-#if TARGET_PSP
-    /* Phase 2 milestone target: skip the real intro cutscene (CS_INDEX_3,
-     * needs cutscene-command playback + several actors not in scope yet)
-     * and boot straight into a normal, controllable Link's House spawn --
-     * see the Phase 2 plan's Key Decision 4. Revisit once Play_Init itself
-     * is proven and cutscene playback is in scope.
-     *
-     * IMPORTANT: override gameMode back to GAMEMODE_NORMAL (not
-     * TITLE_SCREEN, set above) -- Play_Init's own sceneLayer computation
-     * branches on `gameMode != GAMEMODE_NORMAL` to decide between the
-     * *cutscene* scene-layer formula (GET_CUTSCENE_LAYER(cutsceneIndex),
-     * which we never set here since we're not playing a cutscene) and the
-     * normal age/day-night formula. Leaving TITLE_SCREEN mode meant Play_Init
-     * took the cutscene branch with a garbage cutsceneIndex, producing a
-     * bogus non-zero sceneLayer -- which made Scene_CommandAlternateHeaderList
-     * (scene cmd code 24) think this scene had an alternate header to chase,
-     * recursing into Scene_ExecuteCommands with an unresolved/garbage
-     * segmented pointer. Confirmed via file-log diagnostics in z_scene.c. */
-    gSaveContext.gameMode = GAMEMODE_NORMAL;
-    gSaveContext.save.linkAge = LINK_AGE_CHILD;
-    Sram_InitDebugSave();
-    /* Test room: SCENE_LINKS_HOUSE (link_home), a ROOM_SHAPE_TYPE_IMAGE room --
-     * i.e. one of the "JPEG rooms" whose pre-rendered background the N64 draws
-     * with the S2DEX microcode.
-     *
-     * That path used to be disabled on this port (S2DEX opcode numbers collide
-     * with F3DEX2's), which is why the test scene was SCENE_GRAVE_WITH_FAIRYS_
-     * FOUNTAIN (hakaana2) instead. It is implemented now: the background is
-     * decoded to the GE's pixel format at build time (psp/tools/jfif_to_psp.py)
-     * and blitted by one port-private command (see psp/include/gfx/psp_bg_rect.h).
-     *
-     * Still true, and still what limits the choice of test scene: only
-     * **single-room** scenes render (confirmed 5/5 on 2026-08-14 -- hakaana,
-     * hakaana2 draw; takaraya, tokinoma, spot04 come out black or hang).
-     * link_home has exactly one room. Check
-     * `ls extracted/pal-1.0/baserom/ | grep '^<scene>_room_'` before picking
-     * another. The scene must also be listed in Makefile.psp's BLOB_SCENES.
-     *
-     * Its actors all fall back to the shared no-op dummy ActorProfile (see
-     * psp/src/z_actor_dlftbls_psp.c) -- only Player has a real profile.
-     *
-     * Retarget by changing PSP_BOOT_ENTRANCE alone -- and note that SELECT now
-     * opens a warp menu (psp/src/psp_scene_menu.c) that reaches every scene at
-     * runtime, so this only decides where a fresh launch lands. */
-#ifndef PSP_BOOT_ENTRANCE
-#define PSP_BOOT_ENTRANCE ENTR_HYRULE_FIELD_0
-#endif
-    gSaveContext.save.entranceIndex = PSP_BOOT_ENTRANCE;
-    /* No intro cutscene: link_home's alternate headers include the "Link asleep
-     * in bed" opening (gLinkHouseIntroSleepCs), and the alternate-header path is
-     * exactly what the gameMode fix above exists to stay out of. */
-    gSaveContext.save.cutsceneIndex = CS_INDEX_NONE;
-    /* Force a safe midday value -- Play_Init derives IS_DAY (and thus which
-     * of SCENE_LAYER_CHILD_DAY/CHILD_NIGHT it picks) from this, and an
-     * unset/zero dayTime would land before the 6:30 threshold, i.e. night,
-     * which -- same as the gameMode fix above -- would make sceneLayer !=
-     * SCENE_LAYER_CHILD_DAY and wrongly re-trigger the alternate-header
-     * recursion this milestone deliberately avoids. */
-    gSaveContext.save.dayTime = CLOCK_TIME(12, 0);
-    gSaveContext.sceneLayer = 0;
 
-    /* Ab hier ueber die Dateiauswahl statt direkt in die Szene.
+    /* Wieder der Weg des Originals, ohne PSP-Sonderfall.
      *
-     * Der Sprung direkt auf Play_Init stammt aus Phase 2, als es weder eine
-     * Dateiauswahl noch echtes Speichern gab -- jeder Start landete in
-     * Sram_InitDebugSave's Standardspielstand. Beides ist jetzt da
-     * (ovl_file_choose im Build, SsSram_ReadWrite auf dem Memory Stick), also
-     * gehoert der normale Weg wieder hergestellt.
+     * Hier stand seit Phase 2 ein Umweg: erst direkt in Links Haus, spaeter
+     * direkt in die Dateiauswahl. Beide Male war der Grund, dass die
+     * Cutscene-Wiedergabe fehlte -- CS_INDEX_3 ist das Titeldemo, und ohne
+     * Interpreter lief es ins Leere. src/code/z_demo.c ist jetzt im Build,
+     * also faellt der Sonderfall weg.
      *
-     * Was hier NICHT passiert: das Titeldemo. Im Original geht TitleSetup nach
-     * Play_Init mit CS_INDEX_3, und erst z_play.c schickt von dort in die
-     * Dateiauswahl weiter. Dieser Zwischenschritt braucht die
-     * Cutscene-Wiedergabe, die noch aussteht -- siehe Posten 3 des Plans.
-     * Deshalb der direkte Weg; die Zeilen oben (linkAge, dayTime, sceneLayer)
-     * bleiben stehen, weil Sram_InitDebugSave sie fuer den Fall braucht, dass
-     * ein Spielstand ohne gueltigen Kopf geladen wird. */
-    SET_NEXT_GAMESTATE(&this->state, FileSelect_Init, FileSelectState);
-    return;
-#else
+     * Der Weg ist damit wieder: ConsoleLogo -> TitleSetup -> Play mit dem
+     * Titeldemo -> En_Mag setzt bei Start/A/B GAMEMODE_FILE_SELECT ->
+     * z_play.c schickt in die Dateiauswahl.
+     *
+     * Der alte Kommentar warnte, der Cutscene-Zweig habe
+     * Scene_CommandAlternateHeaderList mit einem Muell-sceneLayer in die
+     * Rekursion geschickt. Das lag daran, dass gameMode auf TITLE_SCREEN
+     * stand, WAEHREND cutsceneIndex nie gesetzt wurde -- Play_Init rechnete
+     * den Layer dann aus einer uninitialisierten Zahl. Beides wird jetzt
+     * zusammen gesetzt, womit die Voraussetzung des Fehlers entfaellt. */
     gSaveContext.save.linkAge = LINK_AGE_ADULT;
     Sram_InitDebugSave();
     gSaveContext.save.cutsceneIndex = CS_INDEX_3;
     // assigning scene layer here is redundant, as Play_Init sets it right away
     gSaveContext.sceneLayer = GET_CUTSCENE_LAYER(CS_INDEX_3);
-#endif
+
     SET_NEXT_GAMESTATE(&this->state, Play_Init, PlayState);
 }
 

@@ -36,8 +36,7 @@ struct Actor;
  * that matches the rest of the port: PlayState's cutscene fields stay at their
  * "no cutscene running" values, so the actor's own state machine sees the
  * cutscene never start, rather than start and never end. */
-void Cutscene_SetScript(struct PlayState* play, void* script) {
-}
+/* Cutscene_SetScript PROMOTED: src/code/z_demo.c ist jetzt im Build. */
 
 /* -------------------------------------------------------------------------
  * Interface / HUD (src/code/z_parameter.c is not ported)

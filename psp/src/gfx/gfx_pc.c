@@ -6171,6 +6171,20 @@ static inline void *seg_addr(uintptr_t w1) {
          * hier auch zu, waere die Unterscheidung exakt statt geraten, und die
          * Pflaster in z_play.c und der Dateiauswahl waeren ueberfluessig.
          *
+         * NUR SEGMENT 9 KANN UEBERHAUPT KOLLIDIEREN, und das ist der Grund,
+         * warum die beiden Zaehler getrennt gefuehrt werden. Der
+         * Arbeitsspeicher beginnt bei 0x08800000. Ein Segment-8-Verweis mit
+         * kleinem Versatz ist 0x08000000 + wenig, liegt also UNTERHALB davon
+         * und kann per Konstruktion kein nativer Zeiger sein. Ein
+         * Segment-9-Verweis ist 0x09000000 + wenig und liegt mitten im
+         * Arbeitsspeicher -- dort, und nur dort, ist die Frage echt.
+         *
+         * Genau das hat sich beim Titeldemo gezeigt: gPspSegLowNonzero8 stand
+         * nach einem Durchlauf auf 9984 (zuletzt 0x08001670), waehrend
+         * gPspSegLowNonzero9 bei null blieb. Die erste Zahl sieht nach einem
+         * Gegenbeispiel aus und ist keines; die zweite ist die, an der die
+         * Regel haengt.
+         *
          * Bleibt gPspSegLowNonzero9 bei null, waehrend gPspSegLowZero9 zaehlt,
          * ist das der Beweis. Zaehlt es, sagt gPspSegLowNonzeroLast, welche
          * Adresse dagegen spricht -- und die ist dann einzeln zu erklaeren,
