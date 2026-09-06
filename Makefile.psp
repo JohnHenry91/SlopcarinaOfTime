@@ -586,6 +586,10 @@ PSP_C_FILES += psp/src/psp_blob_assets.c
 # Sram_InitDebugSave's Standardspielstand fiel. Steht direkt hinter
 # psp_blob_assets.c, weil es dessen Basisverzeichnis mitbenutzt.
 PSP_C_FILES += psp/src/psp_save_sram.c
+# PARAM.SFO fuer ms0:/PSP/SAVEDATA/ -- ohne sie zeigt das XMB den
+# Spielstand nicht an. Beim Bauen erzeugt und dabei zurueckgelesen und
+# geprueft, siehe psp/tools/gen_savedata_sfo.py.
+PSP_C_FILES += psp/build/psp_savedata_sfo_gen.c
 PSP_C_FILES += psp/src/psp_hw_diag.c
 PSP_C_FILES += psp/src/psp_frame_pace.c
 
@@ -752,6 +756,15 @@ $(PSP_MESSAGE_ENTRIES_C): psp/tools/gen_message_entries.py baseroms/pal-1.0/conf
 		--config baseroms/pal-1.0/config.yml \
 		--segments baseroms/pal-1.0/segments.csv \
 		-o $@
+
+# PARAM.SFO fuer das Speicherverzeichnis. Der Generator liest die erzeugte
+# Datei sofort zurueck und vergleicht sie Feld fuer Feld mit der Eingabe --
+# schlaegt das fehl, bricht der Bau ab, statt eine PARAM.SFO auszuliefern, die
+# das XMB spaeter still nicht anzeigt.
+PSP_SAVEDATA_SFO_C = psp/build/psp_savedata_sfo_gen.c
+
+$(PSP_SAVEDATA_SFO_C): psp/tools/gen_savedata_sfo.py
+	@python3 psp/tools/gen_savedata_sfo.py --out $@
 
 # PSPSDK's build.mak (included at the bottom of this file) is what defines `all`,
 # so the blob rule below would otherwise become the default goal simply by being

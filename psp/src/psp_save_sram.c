@@ -14,6 +14,20 @@
  * Teilschreibvorgaengen ausgeschaltet wurde. z_sram.c schreibt ohnehin nur bei
  * wirklichen Speicherpunkten, also ein paar Mal pro Sitzung.
  *
+ * Der Spielstand liegt im ECHTEN PSP-Speicherverzeichnis, also als
+ * ms0:/PSP/SAVEDATA/OOTPSP0000/ mit DATA.BIN und PARAM.SFO darin. Erst die
+ * PARAM.SFO macht ihn fuer das XMB sichtbar -- ohne sie zeigt das Geraet das
+ * Verzeichnis gar nicht an, und der Spieler koennte den Stand weder kopieren
+ * noch loeschen. Die Datei wird beim Bauen erzeugt und geprueft
+ * (psp/tools/gen_savedata_sfo.py) und hier nur noch hingeschrieben, wenn sie
+ * fehlt.
+ *
+ * Was das NICHT ist: ein ueber sceUtilitySavedata geschriebener Stand. Das
+ * waere der Weg eines Verkaufsspiels; es verschluesselt und signiert, und
+ * seine Bedienoberflaeche muesste ueber mehrere Frames abgefragt werden. Ein
+ * von Hand angelegtes Verzeichnis listet das XMB genauso -- es kann es nur
+ * nicht signieren, was fuer einen unverschluesselten Stand ohne Belang ist.
+ *
  * KEIN dauerhaft offener Deskriptor. Das ist Absicht: Standby zerstoert offene
  * Deskriptoren dieses Ports (siehe die Blob-Deskriptoren in der
  * Standby-Sitzung), und ein Spielstand ist genau das, was einen solchen Fehler
@@ -32,8 +46,13 @@
  * Basis plus einen Versatz. */
 #define PSP_SRAM_PHYS_BASE ((u32)OS_K1_TO_PHYSICAL(0xA8000000))
 
-#define PSP_SRAM_FILE "save.srm"
+#define PSP_SRAM_FILE "DATA.BIN"
 #define PSP_SRAM_PROBE "save.tmp"
+#define PSP_SRAM_SFO "PARAM.SFO"
+
+extern const unsigned char gPspSavedataParamSfo[];
+extern const unsigned int gPspSavedataParamSfoSize;
+extern const char gPspSavedataDirName[];
 
 /* Nicht static, damit Puffer, Pfad und Zaehler mit dem PPSSPP-Debugger direkt
  * gelesen werden koennen, wenn eine Speicherfrage aufkommt. */
@@ -47,6 +66,8 @@ u32 gPspSramFlushFail = 0;
 s32 gPspSramLastErr = 0;
 u32 gPspSramRangeRejects = 0;
 u32 gPspSramPathIndex = 0;  /* welcher Kandidat gewonnen hat, 0 = noch nicht gesucht */
+u32 gPspSramSfoWritten = 0; /* 1 = PARAM.SFO angelegt, 2 = unvollstaendig */
+u32 gPspSramMigrated = 0;   /* 1 = aus einem frueheren Ablageort uebernommen */
 char gPspSramPath[256];     /* der tatsaechlich benutzte Pfad, leer = keiner */
 
 /* Warum der Pfad geprueft und nicht einfach gesetzt wird.
@@ -76,10 +97,18 @@ char gPspSramPath[256];     /* der tatsaechlich benutzte Pfad, leer = keiner */
  * unabhaengig davon, wie der Ordner heisst. Danach die festen Wege, falls
  * argv[0] nichts Brauchbares hergibt (unter PPSSPP genau der Fall). */
 static const char* const sSramDirs[] = {
-    NULL, /* Platzhalter: PspBlob_GetBaseDir() */
-    "ms0:/PSP/SAVEDATA/OOTPSP/",
+    "ms0:/PSP/SAVEDATA/OOTPSP0000/", /* das richtige, im XMB sichtbare */
+    NULL,                            /* Platzhalter: PspBlob_GetBaseDir() */
     "ms0:/PSP/GAME/OOTPSP/",
     "ms0:/",
+};
+
+/* Fruehere Ablageorte, die nur noch GELESEN werden, wenn am richtigen Ort
+ * nichts liegt. Ein Spielstand, den der Spieler schon hat, darf durch einen
+ * Umzug nicht verschwinden; der erste Schreibvorgang legt ihn dann am neuen
+ * Ort ab. Wer hier etwas eintraegt, traegt es NIE wieder aus. */
+static const char* const sSramLegacyPaths[] = {
+    "ms0:/PSP/SAVEDATA/OOTPSP/save.srm",
 };
 
 static int PspSramJoin(char* out, size_t outSize, const char* dir, const char* file) {
@@ -131,6 +160,39 @@ static int PspSramDirWritable(const char* dir) {
     return (n == 1) && (in == out);
 }
 
+/* Die PARAM.SFO anlegen, falls sie fehlt oder die falsche Groesse hat.
+ *
+ * Nur einmal geschrieben, nicht bei jedem Speichern: der Inhalt ist fest, und
+ * ein Spieler, der Titel oder Beschreibung im XMB umbenannt hat, soll das
+ * nicht bei jedem Speichern zurueckgesetzt bekommen. Die Groessenpruefung
+ * faengt den Fall, dass ein frueherer Schreibvorgang mittendrin abgebrochen
+ * ist. */
+static void PspSramEnsureParamSfo(const char* dir) {
+    char path[256];
+    SceIoStat st;
+    SceUID fd;
+
+    if (!PspSramJoin(path, sizeof(path), dir, PSP_SRAM_SFO)) {
+        return;
+    }
+    if (sceIoGetstat(path, &st) >= 0 && st.st_size == (SceOff)gPspSavedataParamSfoSize) {
+        return; /* liegt schon da und ist vollstaendig */
+    }
+
+    fd = sceIoOpen(path, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (fd < 0) {
+        gPspSramLastErr = (s32)fd;
+        return;
+    }
+    if (sceIoWrite(fd, gPspSavedataParamSfo, (SceSize)gPspSavedataParamSfoSize) ==
+        (int)gPspSavedataParamSfoSize) {
+        gPspSramSfoWritten = 1;
+    } else {
+        gPspSramSfoWritten = 2; /* angelegt, aber unvollstaendig */
+    }
+    sceIoClose(fd);
+}
+
 /* Einmalig den Pfad festlegen. Leerer gPspSramPath heisst: nirgends
  * beschreibbar -- dann bleibt der SRAM rein im Speicher, das Spiel laeuft
  * weiter, und gPspSramFlushFail sagt beim Nachsehen die Wahrheit. */
@@ -160,6 +222,7 @@ static const char* PspSramPath(void) {
         }
         if (PspSramDirWritable(dir) && PspSramJoin(gPspSramPath, sizeof(gPspSramPath), dir, PSP_SRAM_FILE)) {
             gPspSramPathIndex = (u32)(i + 1);
+            PspSramEnsureParamSfo(dir);
             return gPspSramPath;
         }
     }
@@ -175,9 +238,29 @@ static const char* PspSramPath(void) {
  * die Standardspielstaende anlegen -- dasselbe, was auf einer frischen
  * Cartridge passiert. Eine halb gelesene Datei waere schlimmer als gar keine,
  * deshalb wird nur die exakte Groesse akzeptiert. */
-static void PspSramEnsureLoaded(void) {
+static int PspSramTryReadFile(const char* path) {
     SceUID fd;
     int n;
+
+    fd = sceIoOpen(path, PSP_O_RDONLY, 0777);
+    if (fd < 0) {
+        gPspSramLastErr = (s32)fd;
+        return 0;
+    }
+    n = sceIoRead(fd, gPspSramImage, (SceSize)sizeof(gPspSramImage));
+    sceIoClose(fd);
+
+    if (n == (int)sizeof(gPspSramImage)) {
+        return 1;
+    }
+    /* Kurz gelesen: verwerfen, nicht halb glauben. */
+    bzero(gPspSramImage, sizeof(gPspSramImage));
+    gPspSramLastErr = n;
+    return 0;
+}
+
+static void PspSramEnsureLoaded(void) {
+    size_t i;
 
     if (gPspSramLoaded) {
         return;
@@ -189,20 +272,23 @@ static void PspSramEnsureLoaded(void) {
         return; /* nirgends beschreibbar -- reiner Speicher-SRAM */
     }
 
-    fd = sceIoOpen(gPspSramPath, PSP_O_RDONLY, 0777);
-    if (fd < 0) {
-        gPspSramLastErr = (s32)fd;
+    if (PspSramTryReadFile(gPspSramPath)) {
+        gPspSramFileFound = 1;
         return;
     }
-    n = sceIoRead(fd, gPspSramImage, (SceSize)sizeof(gPspSramImage));
-    sceIoClose(fd);
 
-    if (n == (int)sizeof(gPspSramImage)) {
-        gPspSramFileFound = 1;
-    } else {
-        /* Kurz gelesen: verwerfen, nicht halb glauben. */
-        bzero(gPspSramImage, sizeof(gPspSramImage));
-        gPspSramLastErr = n;
+    /* Nichts am richtigen Ort. Bevor der Spieler als neu anfaengt, die
+     * frueheren Ablageorte durchsehen -- siehe sSramLegacyPaths. Uebernommen
+     * wird nur in den Speicher; auf Platte landet der Stand am neuen Ort beim
+     * naechsten Schreibvorgang, und die alte Datei bleibt unangetastet. Sie
+     * hier zu loeschen waere die eine Handlung, die sich nicht zuruecknehmen
+     * laesst, falls an dieser Uebernahme doch etwas falsch ist. */
+    for (i = 0; i < sizeof(sSramLegacyPaths) / sizeof(sSramLegacyPaths[0]); i++) {
+        if (PspSramTryReadFile(sSramLegacyPaths[i])) {
+            gPspSramFileFound = 1;
+            gPspSramMigrated = 1;
+            return;
+        }
     }
 }
 
