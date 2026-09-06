@@ -102,5 +102,18 @@ u32 gCICBootMagic0 = 0;
 s32 func_801C70FC(void) {
     return 0;
 }
+
+/* Ebenfalls aus src/n64dd/z_n64dd.c. Die Dateiauswahl ruft es mit dem
+ * n64ddFlag des gewaehlten Spielstands auf; das echte setzt daraufhin die
+ * Disk-Version im 64DD-Treiber. Ohne Laufwerk gibt es nichts zu setzen, und
+ * das Flag ist in jedem hier erzeugten Spielstand null.
+ *
+ * Ein leerer Rumpf ist hier ausnahmsweise die vollstaendige Umsetzung und
+ * nicht die uebliche Attrappe -- nicht zu verwechseln mit den void-Stubs, die
+ * diesem Port schon zweimal Muell zurueckgegeben haben (siehe
+ * PORTING_PITFALLS.md): die Funktion hat keinen Rueckgabewert, den jemand
+ * lesen koennte. */
+void n64dd_SetDiskVersion(s32 arg0) {
+}
 /* PROMOTED to the real src/code/z_parameter.c / z_lifemeter.c / z_map_exp.c (siehe Makefile.psp):
  *   Interface_InitHorsebackArchery, Interface_SetSubTimer, Interface_SetTimer, Inventory_HasEmptyBottle, Inventory_HasSpecificBottle */

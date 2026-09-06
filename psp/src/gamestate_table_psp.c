@@ -59,12 +59,13 @@ void MapSelect_Init(GameState* thisx) {
 }
 void MapSelect_Destroy(GameState* thisx) {
 }
-void FileSelect_Init(GameState* thisx) {
-    thisx->main = StubState_Main;
-    thisx->destroy = StubState_Destroy;
-}
-void FileSelect_Destroy(GameState* thisx) {
-}
+/* FileSelect_Init/_Destroy sind nicht mehr hier: die echte Dateiauswahl
+ * (src/overlays/gamestates/ovl_file_choose/) ist im Build, fest gelinkt statt
+ * als Overlay, genau wie das Pausenmenue. Die Platzhalter hier haetten sie
+ * beim Linken verdeckt -- der Linker hat es gemeldet, was Glueck ist: ein
+ * Platzhalter, der die echte Umsetzung still verdraengt, hat diesen Port
+ * schon mehrfach Zeit gekostet (siehe die Uebergaben zu den Blenden und zur
+ * A-Knopf-Beschriftung). */
 
 GameStateOverlay gGameStateOverlayTable[GAMESTATE_ID_MAX] = {
     [GAMESTATE_SETUP] = {

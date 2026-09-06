@@ -103,6 +103,11 @@ PSP_C_FILES += src/boot/viconfig.c
 PSP_C_FILES += src/code/title_setup.c
 PSP_C_FILES += src/overlays/gamestates/ovl_title/z_title.c
 PSP_C_FILES += src/overlays/gamestates/ovl_opening/z_opening.c
+# Dateiauswahl. Fest gelinkt statt als Overlay, wie das Pausenmenue.
+PSP_C_FILES += src/overlays/gamestates/ovl_file_choose/z_file_choose.c
+PSP_C_FILES += src/overlays/gamestates/ovl_file_choose/z_file_copy_erase.c
+PSP_C_FILES += src/overlays/gamestates/ovl_file_choose/z_file_nameset.c
+PSP_C_FILES += src/overlays/gamestates/ovl_file_choose/z_file_nameset_data.c
 PSP_C_FILES += src/code/z_sram.c
 PSP_C_FILES += src/code/z_inventory.c
 PSP_C_FILES += src/code/z_play.c
@@ -570,8 +575,17 @@ PSP_C_FILES += assets/textures/icon_item_fra_static/icon_item_fra_static.c
 PSP_C_FILES += extracted/pal-1.0/assets/textures/icon_item_field_static/icon_item_field_static.c
 PSP_C_FILES += extracted/pal-1.0/assets/textures/icon_item_dungeon_static/icon_item_dungeon_static.c
 PSP_C_FILES += extracted/pal-1.0/assets/textures/icon_item_gameover_static/icon_item_gameover_static.c
+# Die 134 Texturen der Dateiauswahl (Knopfbeschriftungen in allen drei
+# Sprachen, Medaillons, Herzen, Rahmen). Sie liegen alle in dieser einen
+# Datei -- ausgezaehlt gegen die Liste der undefinierten Symbole.
+PSP_C_FILES += extracted/pal-1.0/assets/textures/title_static/title_static.c
 
 PSP_C_FILES += psp/src/psp_blob_assets.c
+# Echtes Speichern: SsSram_ReadWrite auf eine Datei neben dem EBOOT.
+# Loest den leeren Rumpf in phase1_stubs.c ab, mit dem jeder Start in
+# Sram_InitDebugSave's Standardspielstand fiel. Steht direkt hinter
+# psp_blob_assets.c, weil es dessen Basisverzeichnis mitbenutzt.
+PSP_C_FILES += psp/src/psp_save_sram.c
 PSP_C_FILES += psp/src/psp_hw_diag.c
 PSP_C_FILES += psp/src/psp_frame_pace.c
 

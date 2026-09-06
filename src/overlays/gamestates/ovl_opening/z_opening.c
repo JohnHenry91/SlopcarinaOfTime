@@ -8,6 +8,7 @@
 #include "regs.h"
 #include "sys_matrix.h"
 #include "title_setup_state.h"
+#include "file_select_state.h"
 #include "game.h"
 #include "play_state.h"
 #include "save.h"
@@ -77,6 +78,24 @@ void TitleSetup_SetupTitleScreen(TitleSetupState* this) {
      * recursion this milestone deliberately avoids. */
     gSaveContext.save.dayTime = CLOCK_TIME(12, 0);
     gSaveContext.sceneLayer = 0;
+
+    /* Ab hier ueber die Dateiauswahl statt direkt in die Szene.
+     *
+     * Der Sprung direkt auf Play_Init stammt aus Phase 2, als es weder eine
+     * Dateiauswahl noch echtes Speichern gab -- jeder Start landete in
+     * Sram_InitDebugSave's Standardspielstand. Beides ist jetzt da
+     * (ovl_file_choose im Build, SsSram_ReadWrite auf dem Memory Stick), also
+     * gehoert der normale Weg wieder hergestellt.
+     *
+     * Was hier NICHT passiert: das Titeldemo. Im Original geht TitleSetup nach
+     * Play_Init mit CS_INDEX_3, und erst z_play.c schickt von dort in die
+     * Dateiauswahl weiter. Dieser Zwischenschritt braucht die
+     * Cutscene-Wiedergabe, die noch aussteht -- siehe Posten 3 des Plans.
+     * Deshalb der direkte Weg; die Zeilen oben (linkAge, dayTime, sceneLayer)
+     * bleiben stehen, weil Sram_InitDebugSave sie fuer den Fall braucht, dass
+     * ein Spielstand ohne gueltigen Kopf geladen wird. */
+    SET_NEXT_GAMESTATE(&this->state, FileSelect_Init, FileSelectState);
+    return;
 #else
     gSaveContext.save.linkAge = LINK_AGE_ADULT;
     Sram_InitDebugSave();

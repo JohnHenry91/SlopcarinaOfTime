@@ -66,17 +66,15 @@ OSPiHandle* osCartRomInit(void) {
  * The Phase 1 no-op here existed only so z_title.c's console-logo fade would
  * link without pulling in the whole weather/lighting/skybox system. */
 
-/* Real impl: src/code/z_sram.c -- now built for real (Phase 2, needed for
- * Sram_InitDebugSave in TitleSetup_SetupTitleScreen), see Makefile.psp. It
- * still pulls in one thing we don't need yet:
- * - src/boot/ss_sram.c (real N64 cartridge SRAM DMA hardware access) --
- *   no-op for now, we boot straight into Sram_InitDebugSave's default save
- *   every time rather than persisting/loading real save data.
+/* SsSram_ReadWrite PROMOTED to psp/src/psp_save_sram.c -- echtes Speichern auf
+ * eine Datei auf dem Memory Stick. Der Rumpf hier war leer, weshalb der Port
+ * bei jedem Start in Sram_InitDebugSave's Standardspielstand landete und jedes
+ * Speichern im Spiel ins Leere ging. src/boot/ss_sram.c (der echte
+ * PI-DMA-Zugriff auf den SRAM-Baustein der Cartridge) bleibt ungebaut; es gibt
+ * auf PSP nichts, worauf er zeigen koennte.
  * Audio_SetSoundOutputMode used to be stubbed here too (whole audio
  * subsystem out of scope for Phase 1) -- now comes from the real
  * src/audio/game/general.c, see Makefile.psp's audio-assets block. */
-void SsSram_ReadWrite(s32 addr, void* dramAddr, size_t size, s32 direction) {
-}
 
 /* gScarecrowSpawnSongPtr/gScarecrowLongSongPtr PROMOTED to the real
  * src/audio/game/general.c (Phase 4 audio bring-up, see Makefile.psp). */
