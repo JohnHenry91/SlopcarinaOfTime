@@ -2034,9 +2034,38 @@ static void import_texture_ia8(int tile) {
     
     uint32_t width = rdp.texture_tile[tile].line_size_bytes;
     uint32_t height = LOADED_TEX(tile).size_bytes / rdp.texture_tile[tile].line_size_bytes;
-    
+
+#if TARGET_PSP
+    /* Woher kam die Textur wirklich, und mit welchen Massen?
+     *
+     * Diese Sonde hat die Segment-9-Kollision in der Dateiauswahl aufgedeckt
+     * und bleibt deshalb stehen. Der Verbinder (gFileSelConnectorTex, IA8
+     * 24x16) kam als Rauschen heraus, obwohl die Quelldaten im Speicher
+     * nachweislich sauber waren -- als ASCII-Bild ausgelesen, drei klare
+     * Striche. Die Sonde meldete dann korrekte Masse (line 24, size 384,
+     * 24x16) bei FALSCHER ADRESSE: 0x0957ec10 statt 0x09004a50, und
+     * 0x0957ec10 = gSegments[9] + 0x4a50.
+     *
+     * Die Lehre, die den naechsten solchen Fall abkuerzt: **richtige Masse bei
+     * falschem Bild heisst falsche Quelle, nicht falscher Decoder.** Adresse
+     * und Masse gehoeren deshalb in dieselbe Sonde. */
+    {
+        extern uint32_t gPspIa8Addr, gPspIa8Line, gPspIa8Size, gPspIa8W, gPspIa8H, gPspIa8Imports;
+        gPspIa8Addr = (uint32_t)(uintptr_t)LOADED_TEX(tile).addr;
+        gPspIa8Line = rdp.texture_tile[tile].line_size_bytes;
+        gPspIa8Size = LOADED_TEX(tile).size_bytes;
+        gPspIa8W = width;
+        gPspIa8H = height;
+        gPspIa8Imports++;
+    }
+#endif
+
     upload_texture_mirrored(tile, rgba32_buf, width, height, GU_PSM_8888);
 }
+
+#if TARGET_PSP
+uint32_t gPspIa8Addr, gPspIa8Line, gPspIa8Size, gPspIa8W, gPspIa8H, gPspIa8Imports;
+#endif
 
 static void import_texture_ia16(int tile) {
     const bool tex_unswap = tex_needs_u64_unswap(LOADED_TEX(tile).addr);
