@@ -25,6 +25,7 @@
 #include "libu64/padsetup.h"
 #include "psp_rom.h"
 #include "psp_blob_assets.h"
+#include "psp_psar.h"
 #include "dma.h"
 #include "gfx_pc.h"
 #include "gfx_window_manager_api.h"
@@ -72,6 +73,12 @@ int main(int argc, char* argv[]) {
      * something to rely on. It also has to precede PspDiag_Init, which writes
      * its log to the same directory. */
     PspBlob_SetBaseDir(argc > 0 ? argv[0] : NULL);
+    /* Das Asset-Archiv in der DATA.PSAR-Sektion unserer eigenen EBOOT --
+     * siehe psp/include/psp_psar.h. Muss VOR allem stehen, was ein Asset
+     * anfassen koennte, aus demselben Grund wie das Basisverzeichnis darueber.
+     * Bekommt den VOLLEN argv[0], nicht nur das Verzeichnis: es ist die
+     * EBOOT-Datei selbst, die geoeffnet wird. */
+    PspPsar_Init(argc > 0 ? argv[0] : NULL);
     /* Reads audiostage.txt from the directory just pinned above. Must be here:
      * it needs the base dir, and it must be set before AudioMgr's thread
      * starts. See psp/include/psp_audio_stage.h. */

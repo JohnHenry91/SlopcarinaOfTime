@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "psp_blob_assets.h"
+#include "psp_psar.h"
 
 /* Blob paths in the generated registries are relative ("blobs/x.bin"), which
  * is only meaningful against a current working directory -- and on PSP a
@@ -599,11 +600,16 @@ int PspBlob_Read(uint32_t romOffset, void* dst, size_t size) {
                 if ((uint64_t)offset + size > sRangedBlobs[i].size) {
                     uint32_t avail = sRangedBlobs[i].size - offset;
 
-                    if (!PspBlobOpenRanged(i)) {
-                        return 0;
+                    if (PspPsar_Available()) {
+                        got = (int)PspPsar_ReadAt(PSP_PSAR_CH_AUDIO, sRangedBlobs[i].path, offset, dst,
+                                                  avail);
+                    } else {
+                        if (!PspBlobOpenRanged(i)) {
+                            return 0;
+                        }
+                        sceIoLseek(sRangedFds[i], (SceOff)offset, PSP_SEEK_SET);
+                        got = sceIoRead(sRangedFds[i], dst, (SceSize)avail);
                     }
-                    sceIoLseek(sRangedFds[i], (SceOff)offset, PSP_SEEK_SET);
-                    got = sceIoRead(sRangedFds[i], dst, (SceSize)avail);
                     if (got < 0) {
                         got = 0;
                     }
@@ -614,12 +620,17 @@ int PspBlob_Read(uint32_t romOffset, void* dst, size_t size) {
                     return 1;
                 }
 
-                if (!PspBlobOpenRanged(i)) {
-                    return 0;
+                if (PspPsar_Available()) {
+                    got = (int)PspPsar_ReadAt(PSP_PSAR_CH_AUDIO, sRangedBlobs[i].path, offset, dst,
+                                              (uint32_t)size);
+                } else {
+                    if (!PspBlobOpenRanged(i)) {
+                        return 0;
+                    }
+                    fd = sRangedFds[i];
+                    sceIoLseek(fd, (SceOff)offset, PSP_SEEK_SET);
+                    got = sceIoRead(fd, dst, (SceSize)size);
                 }
-                fd = sRangedFds[i];
-                sceIoLseek(fd, (SceOff)offset, PSP_SEEK_SET);
-                got = sceIoRead(fd, dst, (SceSize)size);
 
                 if (got < 0 || (size_t)got != size) {
                     ++gPspBlobShortReads;
@@ -651,17 +662,29 @@ int PspBlob_Read(uint32_t romOffset, void* dst, size_t size) {
 
     gPspBlobLastVrom = romOffset;
 
-    fd = PspBlobOpen(path);
-    if (fd < 0) {
-        /* Fall back to the ROM rather than leaving dst uninitialised: a missing
-         * blob file should degrade to the old (buggy but known) path, not to
-         * garbage memory. */
-        ++gPspBlobOpenFails;
-        return 0;
-    }
+    if (PspPsar_Available()) {
+        /* Ein Deskriptor statt eines Oeffnens je Blob. Das Archiv liefert
+         * denselben Inhalt unter demselben Namen -- die Registry ist die
+         * Quelle beider Seiten, und der Packer bricht ab, wenn ein
+         * Registry-Name keine Datei hat. */
+        got = (int)PspPsar_ReadAt(PSP_PSAR_CH_MAIN, path, 0, dst, (uint32_t)size);
+        if (got == 0) {
+            ++gPspBlobOpenFails;
+            return 0;
+        }
+    } else {
+        fd = PspBlobOpen(path);
+        if (fd < 0) {
+            /* Fall back to the ROM rather than leaving dst uninitialised: a missing
+             * blob file should degrade to the old (buggy but known) path, not to
+             * garbage memory. */
+            ++gPspBlobOpenFails;
+            return 0;
+        }
 
-    got = sceIoRead(fd, dst, (SceSize)size);
-    sceIoClose(fd);
+        got = sceIoRead(fd, dst, (SceSize)size);
+        sceIoClose(fd);
+    }
 
     if (got < 0 || (size_t)got != size) {
         /* The blob and the caller disagree about the file's length. The caller's

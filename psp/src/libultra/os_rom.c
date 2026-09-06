@@ -4,6 +4,7 @@
 
 #include "psp_rom.h"
 #include "psp_blob_assets.h"
+#include "psp_psar.h"
 
 static SceUID sRomFd = -1;
 
@@ -134,7 +135,9 @@ void PspRom_Read(uint32_t romOffset, void* dst, size_t size) {
         PspRomHandleResume();
     }
 
-    if (sRomFd < 0) {
+    /* Ohne Archiv braucht es den eigenen Deskriptor auf die .z64; mit Archiv
+     * ist die .z64 der Eintrag "rom" darin und sRomFd bleibt ungenutzt. */
+    if (!PspPsar_Available() && sRomFd < 0) {
         ++gPspRomUnservedReads;
         return;
     }
@@ -156,6 +159,20 @@ void PspRom_Read(uint32_t romOffset, void* dst, size_t size) {
      * decisions keyed on that address go the wrong way -- see the range
      * bookkeeping in psp_blob_assets.c. */
     PspBlob_InvalidateRange(dst, size);
+
+    if (PspPsar_Available()) {
+        /* Eigener Kanal, nicht der des Hauptthreads: dieser Pfad wird von
+         * BEIDEN Threads benutzt (AudioLoad_Dma faellt hierher durch, wenn ein
+         * Lesevorgang keinen Audio-Blob trifft), und ein geteilter Deskriptor
+         * kann bei lseek+read verschraenken. Das entspricht genau dem, was der
+         * gemeinsame sRomFd bisher tat -- also keine Verschlechterung, aber
+         * auch nicht plötzlich sicher; siehe den Kanal-Kommentar in
+         * psp/include/psp_psar.h. */
+        if (PspPsar_ReadAt(PSP_PSAR_CH_ROM, "rom", romOffset, dst, (uint32_t)size) != size) {
+            ++gPspRomUnservedReads;
+        }
+        return;
+    }
 
     sceIoLseek(sRomFd, romOffset, PSP_SEEK_SET);
     if ((size_t)sceIoRead(sRomFd, dst, size) != size) {

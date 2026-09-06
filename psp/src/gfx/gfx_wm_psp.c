@@ -44,8 +44,13 @@ static int power_callback(int unknown, int power_info, void *common) {
     if (power_info & PSP_POWER_CB_RESUME_COMPLETE) {
         extern void PspGfx_NotifyResume(void);
         extern void PspRom_NotifyResume(void);
+        extern void PspPsar_NotifyResume(void);
 
         PspBlob_NotifyResume();
+        /* Das Asset-Archiv. Mit EINER Datei ist das Wiederherstellen nach dem
+         * Standby trivial -- mit 1023 Blob-Deskriptoren war es der Grund fuer
+         * einen ganzen LRU. */
+        PspPsar_NotifyResume();
         /* The .z64 descriptor, which is the one that has been open since boot
          * and is still what serves the skybox. */
         PspRom_NotifyResume();

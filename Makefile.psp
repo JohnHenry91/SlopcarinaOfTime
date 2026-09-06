@@ -586,6 +586,8 @@ PSP_C_FILES += psp/src/psp_blob_assets.c
 # Sram_InitDebugSave's Standardspielstand fiel. Steht direkt hinter
 # psp_blob_assets.c, weil es dessen Basisverzeichnis mitbenutzt.
 PSP_C_FILES += psp/src/psp_save_sram.c
+# Asset-Archiv in der DATA.PSAR-Sektion der EBOOT -- siehe psp/include/psp_psar.h.
+PSP_C_FILES += psp/src/psp_psar.c
 # PARAM.SFO fuer ms0:/PSP/SAVEDATA/ -- ohne sie zeigt das XMB den
 # Spielstand nicht an. Beim Bauen erzeugt und dabei zurueckgelesen und
 # geprueft, siehe psp/tools/gen_savedata_sfo.py.
@@ -1141,7 +1143,28 @@ BUILD_PRX = 1
 # Selbstironisch: "AI slop" ist der Begriff, mit dem KI-Erzeugnisse gerade
 # abgetan werden. Der Name nimmt den Vorwurf vorweg, statt ihn zu verschweigen.
 PSP_EBOOT_TITLE = Slopcarina of Time
-EXTRA_TARGETS = EBOOT.PBP blobs/.stamp
+
+# --- Alle Assets IN die EBOOT ---
+#
+# Eine PBP ist ein Container mit acht Sektionen, und DATA.PSAR ist die, in der
+# PS1-Spiele ihr Disc-Abbild tragen. Sie wird beim Start NICHT in den
+# Arbeitsspeicher geladen -- anders als DATA.PSP, das Programm selbst --
+# sondern nur bei Bedarf gelesen. Deshalb passen dort 88 MB hinein, die im
+# Programm niemals Platz haetten.
+#
+# PSPSDKs build.mak kennt die Variable bereits (dort auf NULL); sie muss nur
+# VOR dem include gesetzt sein. Die zusaetzliche Abhaengigkeit unten ist noetig,
+# weil build.mak's EBOOT-Regel nur .prx und PARAM.SFO als Voraussetzung nennt --
+# ohne sie wuerde eine veraltete PSAR eingepackt.
+PSP_EBOOT_PSAR = build/assets.psar
+EXTRA_TARGETS = EBOOT.PBP $(PSP_EBOOT_PSAR)
+
+$(PSP_EBOOT_PSAR): psp/tools/pack_psar.py $(BLOB_REGISTRY) $(BLOB_RANGED_REGISTRY) oot-pal-1.0.z64
+	@python3 psp/tools/pack_psar.py --out $@ --rom oot-pal-1.0.z64 \
+		--blob-root $(BLOB_DIR) \
+		--registry $(BLOB_REGISTRY) --registry $(BLOB_RANGED_REGISTRY)
+
+EBOOT.PBP: $(PSP_EBOOT_PSAR)
 
 PSPSDK = $(shell psp-config --pspsdk-path)
 include $(PSPSDK)/lib/build.mak
