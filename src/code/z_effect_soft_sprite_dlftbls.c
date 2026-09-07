@@ -27,11 +27,35 @@
  * is actually promoted into the build, which EffectSs_Spawn's TARGET_PSP guard
  * treats as "effect not supported yet" instead of dereferencing NULL.
  *
- * To promote one effect: build its ovl_Effect_Ss_* source, and change its line
- * here from DEFINE_EFFECT_SS_UNSET-shaped to `&name##_Profile`. */
-#define DEFINE_EFFECT_SS(name, _1)                 \
-    {                                              \
-        ROM_FILE_UNSET, NULL, NULL, NULL, NULL, 0, \
+ * ALLE 36 EFFEKTE SIND JETZT IM BUILD (siehe Makefile.psp). Der Absatz darueber
+ * beschrieb bis dahin den Einzelfall-Weg: "to promote one effect, build its
+ * source and change its line here". Es sind keine 36 Einzelaenderungen noetig
+ * -- das Makro bekommt `name` ohnehin uebergeben, es reicht also, das Profil
+ * EINMAL hier einzusetzen.
+ *
+ * vramStart bleibt ausdruecklich NULL. Genau daran erkennt EffectSs_Spawn
+ * (z_effect_soft_sprite.c:197) den Fall "ist kein Overlay" und nimmt
+ * `overlayEntry->profile` direkt, statt Speicher anzufordern und Overlay_Load
+ * zu rufen -- was hier eine Attrappe ist und 0 zurueckgibt. Wuerde man
+ * vramStart fuellen, liefe der Effekt in genau diesen toten Zweig.
+ *
+ * unk_18 steht auf 1 wie im N64-Zweig weiter unten. Nachgesehen: das Feld wird
+ * im ganzen Baum von niemandem GELESEN, der Wert ist also folgenlos -- er
+ * steht hier, weil "wie das Original" die bessere Vorgabe ist als eine
+ * eigene Erfindung. */
+
+// Profildeklarationen (den Block hatte bisher nur der N64-Zweig)
+#define DEFINE_EFFECT_SS(name, _1) extern EffectSsProfile name##_Profile;
+#define DEFINE_EFFECT_SS_UNSET(_0)
+
+#include "tables/effect_ss_table.h"
+
+#undef DEFINE_EFFECT_SS
+#undef DEFINE_EFFECT_SS_UNSET
+
+#define DEFINE_EFFECT_SS(name, _1)                             \
+    {                                                          \
+        ROM_FILE_UNSET, NULL, NULL, NULL, &name##_Profile, 1,  \
     },
 #define DEFINE_EFFECT_SS_UNSET(_0)                 \
     {                                              \

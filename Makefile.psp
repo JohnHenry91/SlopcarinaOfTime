@@ -261,6 +261,28 @@ PSP_C_FILES += psp/src/phase2_stubs.c
 # EffectSs_ClearAll free a wild pointer on every scene transition -- fatal on
 # hardware. See the TARGET_PSP note in the file itself.
 PSP_C_FILES += src/code/z_effect_soft_sprite_dlftbls.c
+# --- Die 36 Soft-Sprite-Effekte ---------------------------------------------
+# Bis hierher stand in gEffectSsOverlayTable jeder der 36 Eintraege auf NULL,
+# und EffectSs_Spawn behandelt NULL als "gibt es hier noch nicht" und tut
+# nichts. Es existierte also KEIN EINZIGER dieser Effekte: Funken, Staub,
+# Wasserspritzer, Wellenringe, Trefferblitze, Eissplitter, Blitze,
+# Lava-Blasen, Topfscherben, das Funkeln an Gegenstaenden -- und vier
+# verschiedene Feuer-Effekte.
+#
+# Wildcard aus demselben Grund wie bei den Aktoren weiter unten: eine
+# handgeschriebene Liste von 36 Zeilen veraltet. Hier gibt es keine
+# .inc.c-Ausnahmen -- nachgesehen: 36 Verzeichnisse, 36 Quelldateien, alle
+# eigenstaendig uebersetzbar.
+#
+# Vorher gemessen: alle 36 uebersetzen mit den echten Bau-Flags fehlerfrei,
+# und psp-nm -u ueber ihre Objektdateien zeigt NULL unaufgeloeste Symbole --
+# ihre Texturen und Displaylisten liegen also bereits im Programm.
+#
+# Der Ladeweg ist geprueft und braucht keinen Overlay-Mechanismus: in der
+# TARGET_PSP-Tabelle bleibt vramStart NULL, womit EffectSs_Spawn den Zweig
+# "ist kein Overlay" nimmt und `profile` direkt benutzt -- Overlay_Load (hier
+# eine Attrappe) wird gar nicht erst erreicht.
+PSP_C_FILES += $(wildcard src/overlays/effects/ovl_Effect_Ss_*/z_eff_ss_*.c)
 PSP_C_FILES += psp/src/phase2_stubs_gen.c
 PSP_C_FILES += psp/src/segment_roms_psp.c
 PSP_C_FILES += psp/src/phase2_debug_log.c
