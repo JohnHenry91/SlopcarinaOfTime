@@ -128,7 +128,29 @@ void Main(void* arg) {
      * segment_symbols_stub.c). Use a plain static PSP heap instead, same
      * pattern as sm64-port-psp's static main_pool. Size is a tunable
      * starting point, not final -- revisit once real scenes/actors load. */
-    static u8 sPspSystemHeap[2 * 1024 * 1024] __attribute__((aligned(16)));
+    /* 2 MB -> 4 MB, 2026-09-07, GERECHNET statt geraten.
+     *
+     * Aus diesem Array wird der System-Arena bedient, und aus dem wiederum die
+     * Zelda-Arena -- die Allokation, aus der das Spiel Szenen, Aktoren und
+     * Objekte nimmt. Play_Init fordert dafuer 0x1D4790 (1,83 MB) an; game.c
+     * nimmt STILLSCHWEIGEND weniger, wenn nicht so viel frei ist. Gemessen mit
+     * 2 MB: salloc 1952K von 2048K (95 % belegt), und die Zelda-Arena bekam
+     * davon nur 400-490K -- ein Viertel der Anforderung. Der Kommentar in
+     * psp/src/psp_hw_diag.c haelt fest, wohin das fuehrt: Kokiri 541K, Hyrule
+     * Field 638K, Kokiri erneut nur 403K, dann zfree=0K und das Bild fiel
+     * auseinander.
+     *
+     * Die Rechnung: rund 1,55 MB dieses Arrays gehen an alles ausser der
+     * Zelda-Arena (2048K minus die gemessenen ~490K). 1,55 + 1,83 = 3,38 MB
+     * noetig; 4 MB laesst gut 0,6 MB Luft und ist die kleinste Groesse, die
+     * die Anforderung nachweislich deckt. Groesser waere nicht besser: mehr
+     * als 1,83 MB nimmt die Engine ohnehin nicht, und auf einer PSP-1000
+     * (24 MB nutzbar) zaehlt jedes Megabyte Modulgroesse.
+     *
+     * Der Platz dafuer stammt NICHT aus der link_animetion-Auslagerung -- die
+     * ist am selben Tag zurueckgenommen worden (siehe Makefile.psp). Er war
+     * die ganze Zeit da; das Array war nur nie nachgezogen worden. */
+    static u8 sPspSystemHeap[4 * 1024 * 1024] __attribute__((aligned(16)));
 
     systemHeapStart = (uintptr_t)sPspSystemHeap;
     fb = systemHeapStart + sizeof(sPspSystemHeap);

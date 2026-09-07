@@ -578,7 +578,23 @@ PSP_C_FILES += assets/objects/gameplay_keep/gameplay_keep_0x33910.c
 # den sein Kommentar seit jeher als Rueckfallebene beschreibt: DMA aus der .z64
 # ueber LINK_ANIMATION_OFFSET, mit Big-Endian-Fixup. Erzeugt und gegen die 394
 # Fuellfelder der Quelldatei geprueft von psp/tools/gen_link_anim_syms.py.
-PSP_C_FILES += psp/build/psp_link_anim_syms_gen.c
+# ZURUECKGENOMMEN 2026-09-07 (abends). Die Auslagerung oben hat 2,46 MB
+# Modulgroesse gespart -- die aber NICHTS gebracht haben: die Zelda-Arena wird
+# aus dem fest verdrahteten Array sPspSystemHeap (src/code/main.c) bedient,
+# nicht aus dem freigewordenen Platz. Gemessen: salloc 1952K von 2048K,
+# Zelda-Arena 400-490K, waehrend Play_Init 1,83 MB anfordert. Der gewonnene
+# Speicher lag brach.
+#
+# Bezahlt haben wir dafuer mit dem EINZIGEN Pro-Frame-Rohzugriff des Spiels
+# (LINK_ANIMATION_OFFSET in z_skelanime.c). Belegt in ms0:/fault.txt: zweimal
+# `../z_std_dma.c:578` -- "DMA transfers cannot cross segment boundaries" --
+# plus zerknuellter Link und ein Absturz, der PPSSPP mitriss.
+# reference/oot-psp-z2442 linkt die Datei mit ein (spec/spec:311) und hat
+# diese Fehlerklasse deshalb ueberhaupt nicht.
+#
+# Der Waechter in z_skelanime.c bleibt als Netz stehen: er kostet nichts und
+# faengt den Rueckfallzweig ab, falls je wieder jemand auslagert.
+PSP_C_FILES += extracted/pal-1.0/assets/misc/link_animetion/link_animetion.c
 PSP_C_FILES += assets/objects/gameplay_keep/link_textures.c
 PSP_C_FILES += assets/objects/gameplay_keep/gameplay_keep_0x32090.c
 PSP_C_FILES += assets/objects/object_link_boy/object_link_boy.c

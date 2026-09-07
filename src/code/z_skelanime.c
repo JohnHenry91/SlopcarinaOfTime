@@ -974,6 +974,27 @@ AnimTask* AnimTaskQueue_NewTask(AnimTaskQueue* animTaskQueue, s32 type) {
     return task;
 }
 
+#if TARGET_PSP
+/* link_animetion: Anforderungen, die hinter das Dateiende zeigen.
+ *
+ * Seit 3d9f95b20 ist link_animetion NICHT mehr mitgelinkt (2,46 MB RAM
+ * zurueck), sondern wird pro Frame roh aus dem ROM gelesen -- der einzige
+ * Zugriff im Spiel mit einem GERECHNETEN Versatz. reference/oot-psp-z2442
+ * linkt die Datei mit ein (spec/spec:311) und hat diese Fehlerklasse deshalb
+ * gar nicht. Der Waechter weiter unten verwirft solche Anforderungen, statt in
+ * DMA_ERROR (z_std_dma.c:578, zweimal in ms0:/fault.txt belegt) zu laufen.
+ *
+ * gPspLinkAnimLastSeg ist die Segmentadresse der Animation (erwartet:
+ * 0x07xxxxxx). Ein anderer Wert dort heisst, dass die Weiche
+ * PspStaticAssetIsStatic falsch abgebogen ist, und NICHT, dass der Bildindex
+ * zu gross war -- die beiden Faelle sind sonst nicht zu unterscheiden. */
+u32 gPspLinkAnimOutOfRange;
+u32 gPspLinkAnimLastSeg;
+s32 gPspLinkAnimLastFrame;
+u32 gPspLinkAnimLastOff;
+u32 gPspLinkAnimFileSize;
+#endif
+
 #if !PLATFORM_GC
 #define LINK_ANIMATION_OFFSET(addr, offset) \
     (((uintptr_t)_link_animetionSegmentRomStart) + SEGMENT_OFFSET(addr) + (offset))
@@ -1049,9 +1070,49 @@ void AnimTaskQueue_AddLoadPlayerFrame(PlayState* play, LinkAnimationHeader* anim
         if (PspStaticAssetIsStatic(linkAnimHeader->segment)) {
             memcpy(frameTable, (u8*)linkAnimHeader->segment + frameSize * frame, frameSize);
         } else {
-            DMA_REQUEST_SYNC(frameTable, LINK_ANIMATION_OFFSET(linkAnimHeader->segment, frameSize * frame),
-                             frameSize, "../z_skelanime.c", 2004);
-            PspFixupS16ArrayEndian(frameTable, (unsigned int)frameSize / 2);
+            /* WAECHTER, statt in DMA_ERROR zu laufen.
+             *
+             * Belegt am 2026-09-07: ms0:/fault.txt enthielt zweimal
+             * `../z_std_dma.c:578` -- "DMA transfers cannot cross segment
+             * boundaries", also eine Anforderung, deren vrom+size hinter dem
+             * Ende der Datei endet, in der sie begann. link_animetion ist die
+             * EINZIGE Datei, die dieser Port pro Frame mit einem GERECHNETEN
+             * Versatz liest; jede andere wird einmal je Szene am Stueck
+             * geladen. Damit erklaeren sich beide beobachteten Fehlerbilder
+             * mit einer Ursache:
+             *
+             *   kleiner Ueberschuss -> bleibt in der Datei, liefert die Bytes
+             *     der NACHBARanimation: Link wird zusammengeknuellt und die
+             *     Wurzel-Translation wirft ihn quer durchs Bild (genau das
+             *     Bild, das der lange Kommentar oben beschreibt)
+             *   grosser Ueberschuss -> ueber die Dateigrenze -> DMA_ERROR ->
+             *     Fault_AddHungupAndCrash -> das Spiel steht
+             *
+             * Statt abzustuerzen: die Anforderung verwerfen und messen. Die
+             * frameTable behaelt dann das vorige Bild -- ein kurz stehendes
+             * Glied ist ungleich weniger schlimm als Muell oder ein Absturz,
+             * und der Zaehler sagt beim Nachsehen, ob es ueberhaupt vorkommt.
+             * Dieselbe Haltung wie PspRom_Read: pruefen statt vertrauen. */
+            extern u8 _link_animetionSegmentRomStart[];
+            extern u8 _link_animetionSegmentRomEnd[];
+
+            uintptr_t animSize = (uintptr_t)_link_animetionSegmentRomEnd -
+                                 (uintptr_t)_link_animetionSegmentRomStart;
+            uintptr_t off = (uintptr_t)SEGMENT_OFFSET(linkAnimHeader->segment) +
+                            (uintptr_t)(frameSize * frame);
+
+            gPspLinkAnimFileSize = (u32)animSize;
+
+            if (frame < 0 || off + frameSize > animSize) {
+                ++gPspLinkAnimOutOfRange;
+                gPspLinkAnimLastSeg = (u32)(uintptr_t)linkAnimHeader->segment;
+                gPspLinkAnimLastFrame = frame;
+                gPspLinkAnimLastOff = (u32)off;
+            } else {
+                DMA_REQUEST_SYNC(frameTable, LINK_ANIMATION_OFFSET(linkAnimHeader->segment, frameSize * frame),
+                                 frameSize, "../z_skelanime.c", 2004);
+                PspFixupS16ArrayEndian(frameTable, (unsigned int)frameSize / 2);
+            }
         }
     }
 #else
