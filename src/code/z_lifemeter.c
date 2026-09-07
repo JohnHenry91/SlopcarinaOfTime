@@ -317,7 +317,9 @@ void Health_DrawMeter(PlayState* play) {
     f32 heartTexCoordPerPixel;
     InterfaceContext* interfaceCtx = &play->interfaceCtx;
     GraphicsContext* gfxCtx = play->state.gfxCtx;
+#if !TARGET_PSP
     Vtx* beatingHeartVtx = interfaceCtx->beatingHeartVtx;
+#endif
     s32 curHeartFraction = gSaveContext.save.info.playerData.health % 0x10;
     s16 totalHeartCount = gSaveContext.save.info.playerData.healthCapacity / 0x10;
     s16 fullHeartCount = gSaveContext.save.info.playerData.health / 0x10;
@@ -483,6 +485,35 @@ void Health_DrawMeter(PlayState* play) {
                 }
             }
 
+#if TARGET_PSP
+            /* Das schlagende Herz nahm hier den einzigen Zeichenweg im
+             * gesamten Interface, der eine eigene Modelview-Matrix auf ein
+             * per gSPVertex geladenes 2D-Quad anwendet -- jedes andere Herz
+             * (und praktisch der Rest des HUD) geht stattdessen ueber
+             * gSPTextureRectangle. Ergebnis: dieses eine Herz fehlte
+             * durchgehend, waehrend die anderen zwei normal erschienen.
+             *
+             * Statt den Matrix/Vertex-Pfad zu reparieren: umgangen, nach dem
+             * Vorbild von reference/oot-psp-z2442, Commit 182677846
+             * "fix hearts". Der Puls wird dort nicht mehr durch eine kleinere
+             * Geometrie erzeugt, sondern durch ein kleineres Rechteck bei
+             * gleichbleibender Texturskalierung -- exakt derselbe Rect-Pfad,
+             * der fuer die anderen Herzen schon nachweislich funktioniert.
+             * Y-Basis 25.5 statt 26.0 uebernommen wie dort: das war im
+             * Matrix-Pfad kein Pixel-Offset, sondern eine Modelview-
+             * Translation in einem anderen Massstab, und z2442 hat den neuen
+             * Rect-Pfad sichtbar gegen das N64-Original nachjustiert. */
+            heartCenterY = 25.5f + offsetY;
+            heartCenterX = 30.0f + offsetX;
+            heartTexCoordPerPixel = 1.0f - (0.32f * beatingHeartPulsingSize);
+            halfHeartLength = 8.0f * heartTexCoordPerPixel;
+            heartTexCoordPerPixel = (1.0f / heartTexCoordPerPixel) * (1 << 10);
+            gSPTextureRectangle(OVERLAY_DISP++, (s32)((heartCenterX - halfHeartLength) * 4),
+                                (s32)((heartCenterY - halfHeartLength) * 4),
+                                (s32)((heartCenterX + halfHeartLength) * 4),
+                                (s32)((heartCenterY + halfHeartLength) * 4), G_TX_RENDERTILE, 0, 0,
+                                (s32)heartTexCoordPerPixel, (s32)heartTexCoordPerPixel);
+#else
             {
                 Mtx* matrix = GRAPH_ALLOC(gfxCtx, sizeof(Mtx));
                 Matrix_SetTranslateScaleMtx2(
@@ -492,6 +523,7 @@ void Health_DrawMeter(PlayState* play) {
                 gSPVertex(OVERLAY_DISP++, beatingHeartVtx, 4, 0);
                 gSP1Quadrangle(OVERLAY_DISP++, 0, 2, 3, 1, 0);
             }
+#endif
         }
 
         // Move offset to next heart
