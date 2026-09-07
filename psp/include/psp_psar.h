@@ -26,9 +26,32 @@
 typedef enum {
     PSP_PSAR_CH_MAIN = 0,  /* Hauptthread: ganze Blobs, Szenenladen  */
     PSP_PSAR_CH_AUDIO,     /* Audio-Thread: Sample-/Sequenzfenster   */
-    PSP_PSAR_CH_ROM,       /* roher .z64-Zugriff, wie bisher geteilt */
+    PSP_PSAR_CH_ROM,       /* roher .z64-Zugriff, ERSTER Thread       */
+    PSP_PSAR_CH_ROM_ALT,   /* roher .z64-Zugriff, ZWEITER Thread      */
     PSP_PSAR_CH_COUNT
 } PspPsarChannel;
+
+/* WARUM ES ZWEI ROH-KANAELE GIBT (2026-09-07).
+ *
+ * PspRom_Read wird von ZWEI Threads aufgerufen: vom DmaMgr (z_std_dma.c) und
+ * vom Audio-Thread ueber osPiStartDma (os_pi.c), wenn ein Audio-Lesevorgang
+ * keinen Audio-Blob trifft und auf die rohe .z64 durchfaellt. Beide benutzten
+ * denselben Deskriptor, und ein Lesevorgang ist hier lseek PLUS read -- genau
+ * die Verschraenkung, vor der der Absatz oben warnt.
+ *
+ * Folgenlos war das, solange roh nur beim Szenenladen gelesen wurde. Seit
+ * link_animetion nicht mehr mitgelinkt ist (3d9f95b20) liest der DmaMgr JEDEN
+ * FRAME Links Animationsbild roh aus dem ROM -- der mit Abstand haeufigste
+ * Rohzugriff im Spiel. Trifft ihn eine Audio-Durchfall-Leseoperation, bekommt
+ * Link Sample-Bytes als Gelenkwinkel: das Modell wird zusammengeknuellt und die
+ * Wurzel-Translation wirft ihn quer durchs Bild -- beide Haelften des
+ * beobachteten Fehlers auf einmal, unregelmaessig, und NUR bei Link, weil
+ * niemand sonst pro Frame roh liest.
+ *
+ * Ein gemeinsames Schloss waere die falsche Antwort: es liesse den Audio-Thread
+ * hinter einem megabyte-grossen Szenenlesevorgang warten. Ein Deskriptor je
+ * Thread kostet nichts und kann nicht kollidieren -- dieselbe Begruendung, aus
+ * der es CH_MAIN und CH_AUDIO schon gibt. */
 
 /* Einmal beim Start, mit dem VOLLEN argv[0] (nicht nur dem Verzeichnis). */
 void PspPsar_Init(const char* ebootPath);

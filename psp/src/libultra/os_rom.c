@@ -1,5 +1,6 @@
 /* sceIo-backed "ROM" access — see include/psp_rom.h. */
 
+#include <pspthreadman.h>
 #include <pspiofilemgr.h>
 
 #include "psp_rom.h"
@@ -33,6 +34,19 @@ unsigned int gPspRomBadReadRa;
  * because the failure is otherwise completely silent: neither PspRom_Read nor
  * AudioLoad_Dma has an error channel back to the audio engine. */
 unsigned int gPspRomUnservedReads;
+
+/* WELCHER THREAD LIEST ROH? -- die Messung zu der Kanaltrennung, die
+ * psp_psar.h begruendet. Der erste Thread, der hier ankommt, bekommt
+ * CH_ROM; jeder andere CH_ROM_ALT. gPspRomAltReads > 0 beweist, dass es
+ * ueberhaupt einen zweiten Leser gibt (sonst waere die Trennung wirkungslos
+ * und die Diagnose falsch), und gPspRomThirdThread > 0 waere die Warnung,
+ * dass zwei Kanaele nicht reichen -- dann teilen sich wieder zwei Threads
+ * einen Deskriptor und das Problem ist zurueck. */
+unsigned int gPspRomMainReads;
+unsigned int gPspRomAltReads;
+unsigned int gPspRomThirdThread;
+int gPspRomOwnerThread = -1;
+int gPspRomAltThread = -1;
 
 /* Kept so the descriptor can be rebuilt later; see PspRom_NotifyResume. */
 static char sRomPath[256];
@@ -168,7 +182,31 @@ void PspRom_Read(uint32_t romOffset, void* dst, size_t size) {
          * gemeinsame sRomFd bisher tat -- also keine Verschlechterung, aber
          * auch nicht plötzlich sicher; siehe den Kanal-Kommentar in
          * psp/include/psp_psar.h. */
-        if (PspPsar_ReadAt(PSP_PSAR_CH_ROM, "rom", romOffset, dst, (uint32_t)size) != size) {
+        /* Ein Deskriptor JE THREAD, nicht je Zweck -- siehe den langen Absatz
+         * bei PSP_PSAR_CH_ROM_ALT in psp_psar.h. Die Zuordnung geschieht beim
+         * ersten Zugriff und bleibt dann fest; sie muss nicht gesperrt werden,
+         * weil ein Wettlauf hier hoechstens dazu fuehrt, dass beide Threads
+         * kurz denselben Kanal nehmen -- der Zustand VOR dieser Aenderung. */
+        const int me = (int)sceKernelGetThreadId();
+        PspPsarChannel ch;
+
+        if (gPspRomOwnerThread < 0) {
+            gPspRomOwnerThread = me;
+        }
+        if (me == gPspRomOwnerThread) {
+            ch = PSP_PSAR_CH_ROM;
+            ++gPspRomMainReads;
+        } else {
+            if (gPspRomAltThread < 0) {
+                gPspRomAltThread = me;
+            } else if (me != gPspRomAltThread) {
+                ++gPspRomThirdThread;
+            }
+            ch = PSP_PSAR_CH_ROM_ALT;
+            ++gPspRomAltReads;
+        }
+
+        if (PspPsar_ReadAt(ch, "rom", romOffset, dst, (uint32_t)size) != size) {
             ++gPspRomUnservedReads;
         }
         return;
