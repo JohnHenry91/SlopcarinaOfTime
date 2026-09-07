@@ -4710,13 +4710,28 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx) {
             gPspGfxStats.vtx_num_inputs = (uint32_t)num_inputs;
         }
 
-        /*@Note: Blue Star color */
-        if((rendering_state.shader_program->shader_id == 0x01200200)){
-            memcpy(&buf_vbo[buf_num_vert].color, &clipped_vertices[0]->color, sizeof(struct RGBA));
-            if(rdp.env_color.a != 255){
-                buf_vbo[buf_num_vert].color.a = rdp.env_color.a;
-            }
-        }
+        /* Der "Blue Star"-Sonderfall (shader_id 0x01200200, von sm64-port
+         * geerbt) zwang FEDES Vertexfarbe auf die des ERSTEN Vertex der
+         * Primitive -- unabhaengig davon, was die eigentliche CC-Eingabe
+         * (oben) fuer diesen Draw ermittelt hatte. shader_id ist ein
+         * Cache-Schluessel, kein stabiler Bezeichner fuer ein bestimmtes
+         * Material: JEDER Draw, dessen Combiner-Bits zufaellig auf dieselbe
+         * Zahl hashen, wurde mitgetroffen.
+         *
+         * Genau diese Fehlerklasse hat schon einmal ein falsches Ergebnis
+         * erzwungen (siehe [[project-oot-psp-herzteil-weiss]], dort ein
+         * anderer Sonderfall). Der User meldete hier: die Kompasspfeile der
+         * Minikarte erscheinen weiss statt farbig -- eine Primitive, deren
+         * erster Vertex zufaellig weiss ist, wuerde genau dieses Bild
+         * erzeugen, wenn sie in diesen Sonderfall faellt.
+         *
+         * reference/oot-psp-z2442 hat diesen Sonderfall ersatzlos entfernt,
+         * als Teil von Commit 32c918dc5 "fix mini map arrow and colors!" --
+         * der Titel benennt beide Haelften des Commits, wir hatten zuerst
+         * nur die Pfeilposition (COMPASS_ARROW_Z) uebernommen. Entfernt statt
+         * eingeschraenkt, weil kein bekannter Draw mehr von ihm abhaengt und
+         * jede Einschraenkung (z.B. auf eine Szene) nur einen neuen,
+         * ebenso zufaelligen Kollisionsfall erzeugen wuerde. */
         if((rendering_state.shader_program->shader_id == 0x01A00045)){
             color = &tmp;
         }
