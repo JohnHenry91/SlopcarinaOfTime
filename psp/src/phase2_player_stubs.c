@@ -53,8 +53,7 @@ struct EnItem00;
 
 /* Message_StartOcarina: nicht mehr gestubbt -- z_message.c ist im Build. */
 
-s16 OnePointCutscene_EndCutscene(void* play, s16 subCamId) {
-    return 0;
-}
+/* OnePointCutscene_EndCutscene PROMOTED to the real src/code/z_onepointdemo.c
+ * (siehe Makefile.psp). */
 /* PROMOTED to the real src/code/z_parameter.c / z_lifemeter.c / z_map_exp.c (siehe Makefile.psp):
  *   Health_ChangeBy, Health_IsCritical, Interface_SetDoAction, Interface_SetNaviCall, Interface_SetSubTimerToFinalSecond, Inventory_ChangeAmmo, Inventory_ConsumeFairy, Inventory_UpdateBottleItem, Item_CheckObtainability, Magic_Fill, Magic_RequestChange, func_800849EC */

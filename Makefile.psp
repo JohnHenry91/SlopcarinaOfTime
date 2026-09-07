@@ -122,6 +122,22 @@ PSP_C_FILES += src/code/z_play.c
 # Cutscene-Interpreter (z_demo.c) plus die Spline-Kamerabahnen, die er ruft.
 PSP_C_FILES += src/code/z_demo.c
 PSP_C_FILES += src/code/z_cutscene_spline.c
+# Die "One-Point"-Kameraschwenks: die kurzen automatischen Einstellungen, die
+# bei Ereignissen anspringen -- eine Tuer entriegelt sich, ein Schalter wird
+# gedrueckt, ein Gegner erscheint. 5394 Zeilen, und fuenf ihrer Funktionen
+# standen als Attrappen in phase2_stubs.c, phase3_actor_stubs.c und
+# phase2_player_stubs.c.
+#
+# Die Attrappen waren dabei ausdruecklich NICHT falsch: sie gaben CAM_ID_NONE
+# bzw. -1 zurueck, also "es wurde keine Kamera gestartet" -- die einzige
+# gefahrlose Antwort, solange die echte Datei fehlte, denn die Aufrufer legen
+# den Rueckgabewert in subCamId und benutzen ihn spaeter als Index in
+# play->cameraPtrs[]. Es fiel eben nur jeder Schwenk aus.
+#
+# Als einzige Aenderung dieser Reihe greift sie ins SPIELGEFUEHL ein: sie darf
+# die Kamera uebernehmen. Deshalb steht sie in einem eigenen Commit, damit ein
+# Rueckschritt genau sie trifft und nicht die Effekte mit.
+PSP_C_FILES += src/code/z_onepointdemo.c
 PSP_C_FILES += psp/src/z_actor_dlftbls_psp.c
 PSP_C_FILES += psp/src/z_endian_fixup_psp.c
 

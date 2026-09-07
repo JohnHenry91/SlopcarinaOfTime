@@ -61,18 +61,10 @@ struct Actor;
  * One-point cutscenes (src/code/z_onepointdemo.c is not ported)
  * ------------------------------------------------------------------------- */
 
-/* The real function returns the index of the camera it started, or a negative
- * value when it started none. Callers store the result and later use it to stop
- * that camera again. Returning a negative value is therefore the only safe
- * answer: a fake non-negative index would be used to tear down a camera that
- * was never created. -1 is what the real code returns on its own failure path. */
-s32 OnePointCutscene_AttentionSetSfx(struct PlayState* play, struct Actor* actor, s32 sfxId) {
-    return -1;
-}
-
-s32 OnePointCutscene_CheckForCategory(struct PlayState* play, s32 actorCategory) {
-    return -1;
-}
+/* OnePointCutscene_AttentionSetSfx / _CheckForCategory PROMOTED to the real
+ * src/code/z_onepointdemo.c (siehe Makefile.psp). Beide Attrappen gaben -1
+ * zurueck, also "keine Kamera gestartet" -- die einzige gefahrlose Antwort,
+ * solange es die echte Datei nicht gab. */
 
 /* -------------------------------------------------------------------------
  * Three things with no PSP equivalent

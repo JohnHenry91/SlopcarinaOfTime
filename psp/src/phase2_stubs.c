@@ -23,22 +23,9 @@
 /* Item_DropCollectibleRandom PROMOTED: src/overlays/actors/ovl_En_Item00/
  * z_en_item00.c is in the build now (Phase 3, all actors). */
 
-/* --- Phase 3: pulled in by Door_Shutter -----------------------------------
- * Real def: src/code/z_onepointdemo.c (the one-point cutscene camera, not in
- * the build). Door_Shutter calls it when a locked door unbars and ignores what
- * comes back, but the signature is written out in full and CAM_ID_NONE is
- * returned anyway: this port has already been bitten once by a `void` stub
- * whose caller evaluated the return value (the bridge glitch, hardware
- * session 3). A stub that returns the "no camera" sentinel is correct for
- * every caller, not just the ones checked today.
- *
- * CAM_ID_NONE is 0 (include/camera.h); spelled as a literal here to keep this
- * file free of the camera headers, matching the convention above. */
-s32 OnePointCutscene_Attention(struct PlayState* play, struct Actor* actor) {
-    (void)play;
-    (void)actor;
-    return 0; /* CAM_ID_NONE */
-}
+/* OnePointCutscene_Attention PROMOTED to the real src/code/z_onepointdemo.c
+ * (siehe Makefile.psp). Die Attrappe gab CAM_ID_NONE zurueck, war also fuer
+ * jeden Aufrufer korrekt -- sie liess nur jeden Kameraschwenk ausfallen. */
 
 /* gCamAtSplinePointsAppliedFrame / gCamEyePointAppliedFrame /
  * gCamAtPointAppliedFrame PROMOTED: src/code/z_demo.c ist jetzt im Build. */
@@ -94,19 +81,9 @@ s32 FrameAdvance_Update(FrameAdvanceContext* frameAdvCtx, struct Input* input) {
     return 1;
 }
 
-/* Real def: src/code/z_onepointdemo.c (Cutscene-Kameras nicht im Build).
- * Der Rueckgabewert wird von den Aufrufern in `this->subCamId` gelegt und
- * spaeter als Index in play->cameraPtrs[] benutzt -- Muell dort ist ein
- * Zugriff ausserhalb des Arrays. SUB_CAM_ID_DONE ist 0, zeigt auf die
- * Hauptkamera und bedeutet den Aufrufern "die Subkamera ist fertig". */
-s16 OnePointCutscene_Init(struct PlayState* play, s16 csId, s16 timer, struct Actor* actor, s16 parentCamId) {
-    (void)play;
-    (void)csId;
-    (void)timer;
-    (void)actor;
-    (void)parentCamId;
-    return SUB_CAM_ID_DONE;
-}
+/* OnePointCutscene_Init PROMOTED to the real src/code/z_onepointdemo.c (siehe
+ * Makefile.psp). Die Attrappe meldete mit SUB_CAM_ID_DONE stets "die Subkamera
+ * ist fertig" -- richtig, aber es gab eben nie eine. */
 
 /* func_800BB2B4 PROMOTED: die echten Kamerabahnen stehen in
  * src/code/z_cutscene_spline.c, jetzt im Build. */
