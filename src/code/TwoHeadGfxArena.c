@@ -69,7 +69,47 @@ Gfx* THGA_AllocGfx2(TwoHeadGfxArena* thga) {
  * Allocates to the end of the Two Head Gfx Arena. Intended for data complementary to the display lists such as
  * matrices and vertices that are only needed for a single graphics task.
  */
-void* THGA_AllocTail(TwoHeadGfxArena* thga, size_t size) {
+#if TARGET_PSP
+/* Die Sonde gehoert HIER ans Blatt, nicht an die Aufrufer.
+ *
+ * Zwei Versuche davor sassen an Graph_Alloc und am GRAPH_ALLOC-Makro, und
+ * BEIDE zaehlten null, waehrend gPspPoolOpaTailUsed gleichzeitig 15-27 KB
+ * belegten Schwanz meldete. Genau dieser Widerspruch ist der Grund, warum
+ * das hier steht: eine der beiden Messungen luegt, und solange die Sonde an
+ * einem der moeglichen Wege sitzt statt an dem einen, durch den alle muessen,
+ * ist nicht zu entscheiden welche. THGA_AllocTail ist dieser eine Weg --
+ * dieselbe Ueberlegung wie bei PspRom_Read, wo der Wächter deshalb am Blatt
+ * sitzt und nicht bei DmaMgr.
+ *
+ * Bleibt der Zaehler auch hier null, ist nicht die Allokation schuld, sondern
+ * der Tail-Zeiger wird von etwas ANDEREM verschoben -- dann ist die
+ * Schlussfolgerung "der Pool laeuft ueber" falsch und muss zurueckgenommen
+ * werden. */
+u32 gPspThgaTailCalls;
+u32 gPspThgaTailBytes;
+u32 gPspThgaTailBiggest;
+u32 gPspThgaTailBiggestRa;
+u32 gPspThgaTailCallsMax;
+u32 gPspThgaTailBytesMax;
+u32 gPspThgaTailBiggestRaMax;
+#endif
+
+__attribute__((noinline)) void* THGA_AllocTail(TwoHeadGfxArena* thga, size_t size) {
+#if TARGET_PSP
+    ++gPspThgaTailCalls;
+    gPspThgaTailBytes += (u32)size;
+    if ((u32)size > gPspThgaTailBiggest) {
+        gPspThgaTailBiggest = (u32)size;
+        gPspThgaTailBiggestRa = (u32)(uintptr_t)__builtin_return_address(0);
+    }
+    if (gPspThgaTailCalls > gPspThgaTailCallsMax) {
+        gPspThgaTailCallsMax = gPspThgaTailCalls;
+    }
+    if (gPspThgaTailBytes > gPspThgaTailBytesMax) {
+        gPspThgaTailBytesMax = gPspThgaTailBytes;
+        gPspThgaTailBiggestRaMax = gPspThgaTailBiggestRa;
+    }
+#endif
     return THA_AllocTail(&thga->tha, size);
 }
 

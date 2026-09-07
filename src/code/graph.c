@@ -70,6 +70,32 @@ u32 gPspPoolXluCap;
 u32 gPspPoolOvlCap;
 u32 gPspPoolWrkCap;
 u32 gPspPoolOverflows;
+
+#if TARGET_PSP
+/* WER frisst den Schwanz von POLY_OPA?
+ *
+ * Gemessen am hängenden Spiel (2026-09-07): gPspPoolOpaTailUsed 79 024 Byte in
+ * einem 48 896-Byte-Puffer, Headroom -49 224 -> die beiden Zeiger laufen
+ * ineinander, die Kopfkennung des Pools wird überschrieben, und graph.c:951
+ * (`Dynamischer Bereich am Anfang zerstört`) parkt den Hauptthread in einer
+ * Endlosschleife. Das sieht von außen aus wie ein Hänger beim Verlassen des
+ * Pausenmenüs.
+ *
+ * Die vorhandenen Zähler sagen WIE VIEL, aber nicht WOHER. Diese sagen es:
+ * viele kleine Anforderungen sind Matrizen (sys_matrix.c, 64 Byte je Glied),
+ * wenige große sind ein Puffer, den dieser Port zusätzlich anfordert. Der
+ * Aufrufer der größten Anforderung wird mitgeschrieben, weil genau das die
+ * Frage beantwortet, die eine Byte-Summe offen lässt. */
+u32 gPspGraphAllocCalls;      /* Anforderungen in diesem Frame                */
+u32 gPspGraphAllocBytes;      /* Summe in diesem Frame (nach ALIGN16)         */
+u32 gPspGraphAllocBiggest;    /* größte Einzelanforderung in diesem Frame     */
+u32 gPspGraphAllocBiggestRa;  /* deren Aufrufer                               */
+u32 gPspGraphAllocCallsMax;   /* Spitzenwerte, überleben den Frame-Reset      */
+u32 gPspGraphAllocBytesMax;
+u32 gPspGraphAllocBiggestMax;
+u32 gPspGraphAllocBiggestRaMax;
+u32 gPspGraphAllocOverRa;   /* Aufrufer, der den Spitzenframe ueber die Kapazitaet trieb */
+#endif
 /* Tail side of polyOpa -- where GRAPH_ALLOC puts matrices/viewports. */
 u32 gPspPoolOpaTailUsed;
 u32 gPspPoolOpaTailMax;
@@ -234,6 +260,25 @@ void Graph_InitTHGA(GraphicsContext* gfxCtx) {
     //! it would take approximately 414.25 days of continuous operation for fbIdx to overflow.
     gfxCtx->curFrameBuffer = SysCfb_GetFbPtr(gfxCtx->fbIdx % 2);
     gfxCtx->unk_014 = 0;
+
+#if TARGET_PSP
+    /* Frame-Grenze fuer die Graph_Alloc-Sonde: hier wird der Pool wirklich
+     * zurueckgesetzt, also gehoert der Zaehler-Reset genau hierhin und nicht
+     * an eine andere Stelle, die nur "meistens" pro Frame laeuft. Die *Max-
+     * Werte bleiben ausdruecklich stehen -- der interessante Frame ist der
+     * schlimmste, und nach dem Ueberlauf laeuft nichts mehr, was sie
+     * ueberschreiben koennte. */
+    gPspGraphAllocCalls = 0;
+    gPspGraphAllocBytes = 0;
+    gPspGraphAllocBiggest = 0;
+    gPspGraphAllocBiggestRa = 0;
+    {
+        extern u32 gPspThgaTailCalls, gPspThgaTailBytes, gPspThgaTailBiggest;
+        gPspThgaTailCalls = 0;
+        gPspThgaTailBytes = 0;
+        gPspThgaTailBiggest = 0;
+    }
+#endif
 }
 
 GameStateOverlay* Graph_GetNextGameState(GameState* gameState) {
@@ -1020,8 +1065,66 @@ void Graph_ThreadEntry(void* arg0) {
     PRINTF(T("グラフィックスレッド実行終了\n", "End of graphic thread execution\n"));
 }
 
+#if TARGET_PSP
+/* Der EIGENTLICHE Schwanz-Allokator -- siehe GRAPH_ALLOC in include/gfx.h.
+ * noinline, weil __builtin_return_address(0) sonst den Aufrufer des Aufrufers
+ * meldet und die Antwort auf die Frage "wer frisst den Pool" damit falsch
+ * waere. Das kostet einen Sprung je Matrix; das ist der Preis dafuer, die
+ * Frage ueberhaupt beantworten zu koennen. */
+__attribute__((noinline)) void* PspGraphAllocTail(GraphicsContext* gfxCtx, size_t size) {
+    u32 aligned = (u32)ALIGN16(size);
+
+    ++gPspGraphAllocCalls;
+    gPspGraphAllocBytes += aligned;
+    if (aligned > gPspGraphAllocBiggest) {
+        gPspGraphAllocBiggest = aligned;
+        gPspGraphAllocBiggestRa = (u32)(uintptr_t)__builtin_return_address(0);
+    }
+    if (gPspGraphAllocCalls > gPspGraphAllocCallsMax) {
+        gPspGraphAllocCallsMax = gPspGraphAllocCalls;
+    }
+    if (gPspGraphAllocBytes > gPspGraphAllocBytesMax) {
+        gPspGraphAllocBytesMax = gPspGraphAllocBytes;
+        /* Der Aufrufer, der den Spitzenframe ueber die Kapazitaet getrieben
+         * hat -- die einzige Zahl, die auf einen Codeort zeigt. */
+        if (gPspGraphAllocBytes > gPspPoolOpaCap) {
+            gPspGraphAllocOverRa = (u32)(uintptr_t)__builtin_return_address(0);
+        }
+    }
+    if (gPspGraphAllocBiggest > gPspGraphAllocBiggestMax) {
+        gPspGraphAllocBiggestMax = gPspGraphAllocBiggest;
+        gPspGraphAllocBiggestRaMax = gPspGraphAllocBiggestRa;
+    }
+
+    return (void*)(gfxCtx->polyOpa.d = (Gfx*)((u8*)gfxCtx->polyOpa.d - aligned));
+}
+#endif
+
 void* Graph_Alloc(GraphicsContext* gfxCtx, size_t size) {
     TwoHeadGfxArena* thga = &gfxCtx->polyOpa;
+
+#if TARGET_PSP
+    {
+        u32 aligned = (u32)ALIGN16(size);
+
+        ++gPspGraphAllocCalls;
+        gPspGraphAllocBytes += aligned;
+        if (aligned > gPspGraphAllocBiggest) {
+            gPspGraphAllocBiggest = aligned;
+            gPspGraphAllocBiggestRa = (u32)(uintptr_t)__builtin_return_address(0);
+        }
+        if (gPspGraphAllocCalls > gPspGraphAllocCallsMax) {
+            gPspGraphAllocCallsMax = gPspGraphAllocCalls;
+        }
+        if (gPspGraphAllocBytes > gPspGraphAllocBytesMax) {
+            gPspGraphAllocBytesMax = gPspGraphAllocBytes;
+        }
+        if (gPspGraphAllocBiggest > gPspGraphAllocBiggestMax) {
+            gPspGraphAllocBiggestMax = gPspGraphAllocBiggest;
+            gPspGraphAllocBiggestRaMax = gPspGraphAllocBiggestRa;
+        }
+    }
+#endif
 
     if (HREG(59) == 1) {
         PRINTF("graph_alloc siz=%d thga size=%08x bufp=%08x head=%08x tail=%08x\n", size, thga->size, thga->start,

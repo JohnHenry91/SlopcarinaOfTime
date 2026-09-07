@@ -119,7 +119,20 @@ void Graph_CloseDisps(Gfx** dispRefs, GraphicsContext* gfxCtx, const char* file,
     }                                   \
     (void)0
 
+#if TARGET_PSP
+/* Auf PSP ueber eine echte Funktion, NICHT als Zeigerarithmetik im Makro.
+ *
+ * Grund: der Schwanz von POLY_OPA laeuft ueber (graph.c:951, gemessen 79 024
+ * Byte in einem 48 896-Byte-Puffer), und die erste Sonde dafuer sass in
+ * Graph_Alloc -- wo sie NIE ausgeloest hat, weil dieses Makro im Nicht-Debug-
+ * Bau Graph_Alloc gar nicht aufruft, sondern polyOpa.d direkt verschiebt.
+ * 26 832 belegte Schwanzbytes bei 0 gezaehlten Aufrufen waren der Beweis.
+ * Eine Funktion kann zaehlen und ihren Aufrufer festhalten; ein Makro nicht. */
+void* PspGraphAllocTail(GraphicsContext* gfxCtx, size_t size);
+#define GRAPH_ALLOC(gfxCtx, size) PspGraphAllocTail((gfxCtx), (size))
+#else
 #define GRAPH_ALLOC(gfxCtx, size) ((void*)((gfxCtx)->polyOpa.d = (Gfx*)((u8*)(gfxCtx)->polyOpa.d - ALIGN16(size))))
+#endif
 
 #endif
 
