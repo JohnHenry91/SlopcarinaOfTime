@@ -128,14 +128,9 @@ s32 Jpeg_Decode(void* data, void* zbuffer, void* work, u32 workSize) {
     return 1;
 }
 
-/* Real def: src/code/z_bgcheck.c-Umfeld. Meldet, ob ein getragener Aktor mit
- * der Plattform mitbewegt wurde. Ohne die Transformation: nein. */
-s32 DynaPolyActor_TransformCarriedActor(CollisionContext* colCtx, s32 bgId, struct Actor* carriedActor) {
-    (void)colCtx;
-    (void)bgId;
-    (void)carriedActor;
-    return 0;
-}
+/* DynaPolyActor_TransformCarriedActor PROMOTED to the real src/code/z_bg_collect.c
+ * (siehe Makefile.psp). Die Attrappe gab immer 0 zurueck, also "nicht
+ * mitbewegt" -- Aktoren blieben auf fahrenden Plattformen stehen. */
 
 /* Real def: src/libu64/overlay.c. Beide Aufrufer (z_effect_soft_sprite.c,
  * z_map_mark.c) verwerfen den Rueckgabewert, die Groesse ist also folgenlos --
@@ -157,18 +152,11 @@ s32 Fault_Printf(const char* fmt, ...) {
     return 0;
 }
 
-/* Beide werden im aktuellen Build von NIEMANDEM aufgerufen (0 Sprungziele im
- * Disassembly). Sie stehen hier trotzdem mit echter Signatur, damit sie nicht
- * beim naechsten aufgenommenen Effekt-Overlay stillschweigend zur Falle
- * werden. 0 heisst bei beiden "nicht fertig, nicht loeschen". */
-s32 EffectShieldParticle_Update(void* thisx) {
-    (void)thisx;
-    return 0;
-}
-s32 EffectSpark_Update(void* thisx) {
-    (void)thisx;
-    return 0;
-}
+/* EffectShieldParticle_Update / EffectSpark_Update PROMOTED to den echten
+ * src/code/z_eff_shield_particle.c bzw. z_eff_spark.c (siehe Makefile.psp).
+ * Der Kommentar hier hat seinen Zweck erfuellt: er warnte davor, dass diese
+ * beiden "beim naechsten aufgenommenen Effekt-Overlay stillschweigend zur
+ * Falle werden" -- genau dieser Zeitpunkt ist jetzt. */
 
 /* Real def: src/libultra. Liefern die Microcode-Bloecke der RSP -- auf dieser
  * Hardware gibt es keine, und niemand ruft sie derzeit auf. NULL ist die

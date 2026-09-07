@@ -2051,6 +2051,29 @@ void Play_Draw(PlayState* this) {
                 R_PAUSE_BG_PRERENDER_STATE = PAUSE_BG_PRERENDER_PROCESS;
 #endif
             } else {
+#if TARGET_PSP
+                /* Dieselbe Stelle wie beim Pausen-Standbild eine Zeile hoeher,
+                 * aus demselben Grund: hier ist der Frame vollstaendig
+                 * gezeichnet und enthaelt die Welt, und der Sprung nach
+                 * Play_Draw_skip laesst die Ueberlagerungen weg.
+                 *
+                 * Der Unterschied zum Pausenmenue ist das Ziel. Das Menue
+                 * braucht das Bild nur wieder auf dem Bildschirm, also
+                 * kopiert der Renderer es im Bildschirmformat hin und zurueck.
+                 * TransitionTile braucht es als TEXTUR -- es liest gZBuffer im
+                 * naechsten Frame in 32er-Kacheln per gDPLoadTextureTile
+                 * wieder ein --, also muss es auf 320x240 verkleinert und ins
+                 * N64-Format gebracht werden. Das macht
+                 * gfx_scegu_request_framebuffer_capture.
+                 *
+                 * PreRender_SaveFramebuffer bleibt der leere Rumpf aus
+                 * phase2_stubs_gen.c: sein RDP-Weg (Farbbild auf den
+                 * Sicherungspuffer umstellen, dann Kopier-Rechtecke zeichnen)
+                 * setzt ein G_SETCIMG voraus, das dieser Renderer nicht als
+                 * Zeichenziel auslegt, und seine Adressen sind N64-Adressen,
+                 * die hier nicht dereferenzierbar sind. */
+                gfx_scegu_request_framebuffer_capture(gZBuffer, SCREEN_WIDTH, SCREEN_HEIGHT);
+#endif
                 gTransitionTileState = TRANS_TILE_PROCESS;
             }
             OVERLAY_DISP = gfxP;

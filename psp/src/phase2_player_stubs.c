@@ -38,7 +38,9 @@ struct EnItem00;
 /* func_800F4138/func_800F4190 PROMOTED to the real src/audio/game/general.c
  * (Phase 4 audio bring-up, see Makefile.psp). */
 
-void GetItem_Draw(void* play, s16 giDrawId) {}
+/* GetItem_Draw PROMOTED to the real src/code/z_draw.c (siehe Makefile.psp).
+ * Der leere Rumpf war der Grund, warum Link beim Fund eines Gegenstands zwar
+ * die Pose einnahm, aber nichts in den Haenden hielt. */
 
 
 

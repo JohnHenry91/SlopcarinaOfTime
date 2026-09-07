@@ -1006,12 +1006,22 @@ void AnimTaskQueue_AddLoadPlayerFrame(PlayState* play, LinkAnimationHeader* anim
     LinkAnimationHeader* linkAnimHeader = SEGMENTED_TO_VIRTUAL(animation);
     size_t frameSize = sizeof(Vec3s) * limbCount + 2;
 
-    /* link_animetion is COMPILED IN on this port (see Makefile.psp:
-     * extracted/pal-1.0/assets/misc/link_animetion/link_animetion.c), so
-     * `linkAnimHeader->segment` is not an N64 segmented address at all -- it is
-     * a real linker-resolved pointer straight at the frame data, e.g.
-     * `gPlayerAnim_link_normal_wait_free_Data`. Two consequences, and getting
-     * either wrong produces the same picture:
+    /* SEIT link_animetion NICHT MEHR MITGELINKT IST (2,46 MB, siehe
+     * Makefile.psp bei psp_link_anim_syms_gen.c) laeuft hier der DMA-Zweig
+     * weiter unten: `gPlayerAnim_*_Data` sind absolute Symbole auf
+     * 0x07000000 + Dateiversatz, also echte N64-Segmentadressen, und
+     * LINK_ANIMATION_OFFSET rechnet genau damit richtig.
+     *
+     * Der memcpy-Zweig bleibt trotzdem stehen, und der Absatz darunter mit ihm.
+     * Er beschreibt, was gilt, wenn `segment` doch einmal auf mitgelinkte Daten
+     * zeigt -- der Fall, der bis hierher der einzige war --, und beide Faelle
+     * werden nicht geraten, sondern von PspStaticAssetIsStatic() unterschieden,
+     * derselben Frage, die auch die Endian-Fixups stellen. Ihn zu entfernen
+     * hiesse, die Unterscheidung durch eine Annahme zu ersetzen.
+     *
+     * Fuer den mitgelinkten Fall gilt: `linkAnimHeader->segment` ist dann gar
+     * keine Segmentadresse, sondern ein vom Linker aufgeloester Zeiger direkt
+     * auf die Bilddaten. Zwei Folgen, und beide ergeben dasselbe Fehlerbild:
      *
      *  - LINK_ANIMATION_OFFSET must not be used. It does
      *    romStart + SEGMENT_OFFSET(segment) + ..., and SEGMENT_OFFSET of a

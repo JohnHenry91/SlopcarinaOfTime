@@ -58,7 +58,8 @@
  * to do. The scene change happens without a fade until the real transitions
  * are ported. Init returns the instance pointer it was handed, same as the
  * real ones. */
-void* TransitionTile_Init(void* thisx) { return thisx; }
+/* TransitionTile_Init PROMOTED to the real src/code/z_fbdemo.c -- siehe die
+ * Anmerkung bei TransitionTile_Destroy weiter unten. */
 
 void DebugDisplay_DrawObjects(void) {}
 void DebugDisplay_Init(void) {}
@@ -67,12 +68,9 @@ void DebugDisplay_Init(void) {}
 /* EffectBlure_Destroy/Draw/Init1/Init2/Update PROMOTED to the real
  * src/code/z_eff_blure.c (Phase 3, all actors). Stubs removed -- keeping them
  * would be duplicate symbols. */
-void EffectShieldParticle_Destroy(void) {}
-void EffectShieldParticle_Draw(void) {}
-void EffectShieldParticle_Init(void) {}
-void EffectSpark_Destroy(void) {}
-void EffectSpark_Draw(void) {}
-void EffectSpark_Init(void) {}
+/* EffectShieldParticle_* / EffectSpark_* PROMOTED zu den echten
+ * src/code/z_eff_shield_particle.c bzw. z_eff_spark.c (siehe Makefile.psp).
+ * Stubs entfernt -- sie waeren jetzt doppelte Symbole. */
 /* Environment_* PROMOTED to the real src/code/z_kankyo.c (see Makefile.psp).
  *
  * Second instance of the same failure mode as the Quake_* block below, and the
@@ -97,9 +95,8 @@ void EffectSpark_Init(void) {}
  * in the 29-strong "caller reads garbage $v0" class as well. */
 void Fault_SetCursor(void) {}
 void FrameAdvance_Init(void) {}
-void GameOver_FadeInLights(void) {}
-void GameOver_Init(void) {}
-void GameOver_Update(void) {}
+/* GameOver_* PROMOTED to the real src/code/z_game_over.c (siehe Makefile.psp).
+ * Stubs entfernt -- sie waeren jetzt doppelte Symbole. */
 /* Horse_InitPlayerHorse PROMOTED to the real src/code/z_horse.c
  * (Phase 3). Stub removed. */
 /* Message_*: nicht mehr gestubbt -- src/code/z_message.c und z_kanfont.c sind
@@ -139,15 +136,19 @@ void PreRender_SetValuesSave(void) {}
  * runtime for any function that returns a value or fills an out-parameter.
  * A no-op stub is only safe for a function that returns void AND writes
  * nothing through its arguments. */
-void SfxSource_InitAll(void) {}
-void SfxSource_PlaySfxAtFixedWorldPos(void) {}
-void SfxSource_UpdateAll(void) {}
-void TransitionTile_Destroy(void) {}
-void TransitionTile_Draw(void) {}
-void TransitionTile_Update(void) {}
+/* SfxSource_* PROMOTED to the real src/code/z_sfx_source.c (siehe Makefile.psp).
+ * Stubs entfernt -- sie waeren jetzt doppelte Symbole. Es waren genau die
+ * "harmlosen" void-Rueempfe, vor denen der Absatz darueber warnt: sie linkten
+ * sauber und liessen dabei jeden ortsgebundenen Ton der Welt ausfallen. */
+/* TransitionTile_{Destroy,Draw,Update} PROMOTED to the real src/code/z_fbdemo.c.
+ * Die Datei blieb als einzige der z_fbdemo*-Familie draussen, weil sie den
+ * Framebuffer als Textur liest; seit gfx_scegu_request_framebuffer_capture()
+ * den fertigen Frame im N64-Format nach gZBuffer legt, kann sie das.
+ * Siehe Makefile.psp und psp/include/psp_pause_bg.h. */
 /* func_80026400/80026608/80026860/80026A6C PROMOTED to the real
  * src/code/z_eff_ss_dead.c (Phase 3). Stubs removed. */
-void func_80043334(void) {}
+/* func_80043334 PROMOTED to the real src/code/z_bg_collect.c (siehe
+ * Makefile.psp). Stub entfernt -- er waere jetzt ein doppeltes Symbol. */
 /* func_800F4010/func_800F4C58/func_800F6964 PROMOTED to the real
  * src/audio/game/general.c (Phase 4 audio bring-up, see Makefile.psp). */
 void func_801C7C1C(void) {}

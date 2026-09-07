@@ -92,12 +92,20 @@ PSP_C_FILES += src/code/z_fbdemo_fade.c
 # Circle, Triforce und Wipe kommen mit: nachgesehen, sie haben KEINE
 # Abhaengigkeit auf PreRender, gDPSetColorImage oder sonst einen
 # Framebuffer-Zugriff -- sie zeichnen texturierte Ueberlagerungen und sind damit
-# genauso eigenstaendig wie die Blende. Einzig z_fbdemo.c (TransitionTile,
-# das verzerrte Gitternetz) liest den Framebuffer als Textur und bleibt
-# deshalb draussen, bis Render-to-Texture existiert.
+# genauso eigenstaendig wie die Blende.
 PSP_C_FILES += src/code/z_fbdemo_circle.c
 PSP_C_FILES += src/code/z_fbdemo_triforce.c
 PSP_C_FILES += src/code/z_fbdemo_wipe1.c
+# z_fbdemo.c (TransitionTile, das verzerrte Gitternetz) blieb als letzte der
+# Familie draussen, weil sie als einzige den Framebuffer als TEXTUR liest: sie
+# zerlegt das Standbild in 32er-Kacheln und laedt jede per gDPLoadTextureTile
+# aus gZBuffer. Auf dem N64 fuellt PreRender_SaveFramebuffer diesen Puffer per
+# RDP-Kopie; hier tut es der Renderer, der den fertigen Frame auf 320x240
+# verkleinert und ins N64-RGBA5551-Format bringt -- gfx_scegu_request_
+# framebuffer_capture(), aufgerufen im PSP-Zweig von Play_Draw. Damit liegt in
+# gZBuffer eine ganz gewoehnliche N64-Textur und der bestehende Texturpfad
+# braucht keine Sonderbehandlung.
+PSP_C_FILES += src/code/z_fbdemo.c
 PSP_C_FILES += src/libc64/malloc.c
 PSP_C_FILES += src/boot/viconfig.c
 PSP_C_FILES += src/code/title_setup.c
@@ -281,6 +289,36 @@ PSP_C_FILES += src/code/z_path.c
 # compiled for real rather than stubbed because the effect system it drives
 # (z_effect_soft_sprite.c and its real dlftbls table) is already in the build.
 PSP_C_FILES += src/code/z_effect_soft_sprite_old_init.c
+# --- Sechs Engine-Dateien, die als Attrappen im Weg standen -----------------
+# Zum wiederholten Mal dasselbe Muster wie bei z_fbdemo*.c, z_parameter.c,
+# z_message.c, dem Pausenmenue und den Cutscenes: die echte Umsetzung lag
+# fertig im Baum, davor stand ein leerer Rumpf.
+#
+# Nicht geraten, sondern vorher gemessen: alle sechs uebersetzen mit den echten
+# Bau-Flags fehlerfrei, und `psp-nm -u` ueber ihre Objektdateien zeigt NULL
+# unaufgeloeste Symbole gegen das bestehende Programm -- sie bringen also
+# keinerlei neue Asset- oder Codeabhaengigkeit mit. Die 17 zugehoerigen
+# Attrappen sind aus phase1/2/3_stubs*.c entfernt (dort steht jeweils, wohin).
+#
+#   z_sfx_source.c           Toene, die von einem ORT in der Welt kommen.
+#                            SfxSource_PlaySfxAtFixedWorldPos war ein leerer
+#                            Rumpf -- solche Toene fielen also ersatzlos aus.
+#   z_draw.c                 Die Modelle, die Link beim Fund hochhaelt
+#                            (GetItem_Draw und seine ~40 Zeichenfunktionen).
+#   z_game_over.c            Der Bildschirmtod.
+#   z_eff_shield_particle.c  Die Funken am Deku-Schild.
+#   z_eff_spark.c            Der Funkeneffekt des `Effect_`-Systems (nicht zu
+#                            verwechseln mit den EffectSs-Sprites weiter unten).
+#   z_bg_collect.c           Traegt Aktoren mit, die auf beweglichem Boden
+#                            stehen (DynaPolyActor_TransformCarriedActor). Als
+#                            Attrappe blieben sie auf fahrenden Plattformen
+#                            stehen statt mitzufahren.
+PSP_C_FILES += src/code/z_sfx_source.c
+PSP_C_FILES += src/code/z_draw.c
+PSP_C_FILES += src/code/z_game_over.c
+PSP_C_FILES += src/code/z_eff_shield_particle.c
+PSP_C_FILES += src/code/z_eff_spark.c
+PSP_C_FILES += src/code/z_bg_collect.c
 PSP_C_FILES += assets/objects/gameplay_keep/cuttable_shrub.c
 # En_Holl: the invisible plane that triggers Room_RequestNewRoom when Link
 # walks through it. Measured (offline inventory of every ActorEntryList under
@@ -389,12 +427,14 @@ PSP_C_FILES += src/overlays/actors/ovl_Bg_Spot06_Objects/z_bg_spot06_objects.c
 # justified choice, not the safer one.
 #
 # WHAT DELIBERATELY STAYS LINKED IN, and why:
-#   assets/objects/gameplay_keep/*.c   Its player_anim_headers hold REAL
-#       pointers into the compiled-in link_animetion (see the TARGET_PSP note in
-#       AnimTaskQueue_AddLoadPlayerFrame). Those cannot become segment
-#       addresses, so gameplay_keep must keep its EBOOT copy. Its blob still
-#       exists and serves segment 4 for everything else.
-#   link_animetion.c                   Same reason, from the other end.
+#   assets/objects/gameplay_keep/*.c   Player_anim_headers und die Link-Texturen
+#       werden ueber ihren C-Namen angesprochen, nicht ueber Segment 4. Die
+#       Kopie im EBOOT ist deshalb noetig; der Blob bedient Segment 4 fuer alles
+#       andere.
+#       (Der frueher hier genannte Grund -- "haelt echte Zeiger in das
+#       mitgelinkte link_animetion" -- gilt nicht mehr: link_animetion ist
+#       draussen, die Zeiger sind jetzt absolute Segmentadressen. Siehe weiter
+#       unten bei psp_link_anim_syms_gen.c.)
 #   object_link_child/boy              Correct to blob -- z_actor.c:939 points
 #       segment 6 at every actor's own object, Player included -- but Player is
 #       the one path that has worked reliably throughout, so it is changed
@@ -485,7 +525,22 @@ PSP_C_FILES += src/code/z_player_lib.c
 PSP_C_FILES += assets/objects/object_link_child/object_link_child.c
 PSP_C_FILES += assets/objects/gameplay_keep/hover_boots_circle.c
 PSP_C_FILES += assets/objects/gameplay_keep/gameplay_keep_0x33910.c
-PSP_C_FILES += extracted/pal-1.0/assets/misc/link_animetion/link_animetion.c
+# link_animetion NICHT mehr mitlinken -- 2,46 MB Arbeitsspeicher.
+#
+# Die Datei ist die groesste einzelne Asset-Quelle des Ports und lag bisher
+# vollstaendig im EBOOT, obwohl pro Bild genau 134 Bytes daraus gelesen werden
+# (ein Animationsbild von Link). Der Knoten war player_anim_headers.c: dessen
+# LinkAnimationHeader halten im Feld `segment` einen echten, vom Linker
+# aufgeloesten Zeiger auf gPlayerAnim_*_Data, und solange diese Symbole nur
+# hier existieren, zieht der Linker die ganze Datei herein.
+#
+# Statt der Daten kommen jetzt 573 ABSOLUTE Symbole auf die N64-Segmentadresse
+# 0x07000000 + Dateiversatz. player_anim_headers.c bleibt unveraendert, und
+# AnimTaskQueue_AddLoadPlayerFrame (z_skelanime.c) nimmt von selbst den Zweig,
+# den sein Kommentar seit jeher als Rueckfallebene beschreibt: DMA aus der .z64
+# ueber LINK_ANIMATION_OFFSET, mit Big-Endian-Fixup. Erzeugt und gegen die 394
+# Fuellfelder der Quelldatei geprueft von psp/tools/gen_link_anim_syms.py.
+PSP_C_FILES += psp/build/psp_link_anim_syms_gen.c
 PSP_C_FILES += assets/objects/gameplay_keep/link_textures.c
 PSP_C_FILES += assets/objects/gameplay_keep/gameplay_keep_0x32090.c
 PSP_C_FILES += assets/objects/object_link_boy/object_link_boy.c
@@ -770,6 +825,17 @@ PSP_SAVEDATA_SFO_C = psp/build/psp_savedata_sfo_gen.c
 
 $(PSP_SAVEDATA_SFO_C): psp/tools/gen_savedata_sfo.py
 	@python3 psp/tools/gen_savedata_sfo.py --out $@
+
+# Die absoluten Symbole fuer link_animetion (siehe oben bei PSP_C_FILES). Haengt
+# an der Asset-Quelle UND am Werkzeug: aendert sich das Extrakt, muss die
+# Versatztabelle neu errechnet werden, sonst liest der Spieler Animationsbilder
+# an falschen Stellen der .z64.
+PSP_LINK_ANIM_SYMS_C = psp/build/psp_link_anim_syms_gen.c
+
+$(PSP_LINK_ANIM_SYMS_C): psp/tools/gen_link_anim_syms.py \
+                         extracted/pal-1.0/assets/misc/link_animetion/link_animetion.c \
+                         extracted/pal-1.0/assets/misc/link_animetion/link_animetion.h
+	@python3 psp/tools/gen_link_anim_syms.py
 
 # PSPSDK's build.mak (included at the bottom of this file) is what defines `all`,
 # so the blob rule below would otherwise become the default goal simply by being

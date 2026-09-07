@@ -89,6 +89,23 @@ OSPiHandle* osCartRomInit(void) {
  * verderblichen Flaschenware, was auf einem solchen Feld daneben gegriffen
  * haette, sobald das Interface wirklich laeuft. */
 
+/* D_0F000000 ist auf dem N64 kein Symbol, sondern die feste KSEG1-Adresse des
+ * Farbpuffers -- das Linkerskript des Originals legt es dorthin. Hier gibt es
+ * diese Adresse nicht, und niemand darf sie dereferenzieren.
+ *
+ * Gebraucht wird der Name trotzdem, seit src/code/z_fbdemo.c im Build ist:
+ * dessen sTransTileBackgroundDL nennt ihn in einem gsDPSetColorImage. Diese
+ * Displayliste ist im Original ausdruecklich UNBENUTZT (der Kommentar dort
+ * sagt es: "Unused background; a blue rectangle with a grey border"), sie wird
+ * nirgends aufgerufen -- der Verweis existiert nur, weil er in einem
+ * Datenfeld steht und der Linker ihn deshalb aufloesen muss.
+ *
+ * Ein leeres Feld reicht dafuer und ist zugleich die ehrlichste Antwort: kaeme
+ * die Liste je zur Ausfuehrung, zeigte G_SETCIMG auf einen gueltigen, aber
+ * winzigen Puffer, und der Interpreter merkt sich davon ohnehin nur die
+ * Adresse (gfx_dp_set_color_image). */
+u16 D_0F000000[1];
+
 /* Real impls (src/code/z_vismono.c, z_viszbuf.c) hardcode real N64 KSEG1
  * physical addresses (D_0E000000/D_0F000000) with no PSP equivalent --
  * debug-hotkey-only framebuffer visualizers, never exercised by Phase 1's

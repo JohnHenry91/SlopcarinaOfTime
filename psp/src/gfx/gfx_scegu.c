@@ -85,12 +85,111 @@ void gfx_scegu_set_pause_background_active(int active) {
 
 static void *gfx_scegu_pause_bg_buffer(void) {
     if (sPauseBgBuffer == NULL) {
-        sPauseBgBuffer = memalign(16, PSP_PAUSE_BG_BYTES);
+        sPauseBgBuffer = memalign(64, PSP_PAUSE_BG_BYTES);
         if (sPauseBgBuffer == NULL) {
             gPspPauseBgAllocFails++;
         }
     }
     return sPauseBgBuffer;
+}
+
+/* --- Framebuffer-Ziel: der fertige Frame als N64-Textur ---------------------
+ *
+ * Der zweite Nutzer des Standbildes ist nicht das Pausenmenue, sondern
+ * PreRender_SaveFramebuffer: TransitionTile (das verzerrte Gitternetz beim
+ * Szenenwechsel, src/code/z_fbdemo.c) legt den fertigen Frame in gZBuffer ab
+ * und liest ihn im naechsten Frame Kachel fuer Kachel als GANZ NORMALE
+ * RGBA16-Textur wieder ein (gDPLoadTextureTile auf Segment 0xB).
+ *
+ * Deshalb reicht hier NICHT, was der Pausenhintergrund macht (ein
+ * GE-Blocktransfer im Bildschirmformat, der nur wieder auf den Bildschirm
+ * geht). Das Ziel muss aussehen wie eine N64-Textur, sonst kann der
+ * Texturpfad in gfx_pc.c nichts damit anfangen:
+ *
+ *   - AUFLOESUNG 320x240. Die Kachelkoordinaten in z_fbdemo.c sind fest
+ *     (0x20 pro Kachel, 10x7 Kacheln ueber SCREEN_WIDTH x SCREEN_HEIGHT), und
+ *     G_LOADTILE liest mit der in G_SETTIMG angegebenen Zeilenbreite. Der
+ *     Bildschirm ist 480x272 -- es wird also verkleinert, nicht beschnitten.
+ *   - FORMAT RGBA5551 in N64-Bitlage (r:11 g:6 b:1 a:0), BIG-ENDIAN abgelegt.
+ *     import_texture_rgba16() liest `TEXSRC(2i) << 8 | TEXSRC(2i+1)`, also die
+ *     rohe ROM-Byteordnung. gZBuffer liegt im .bss, jenseits von __bss_start,
+ *     womit PspStaticAssetIsStatic() "nicht nativ" antwortet und
+ *     tex_needs_u64_unswap() die Bytes unangetastet laesst -- genau richtig
+ *     fuer big-endian. Diese Byteordnung wird hier AUSGESPROCHEN und nicht aus
+ *     der Adresse erschlossen; die Lehre aus dem gesprenkelten Himmel.
+ *
+ * Der Weg ueber den Zwischenpuffer ist Absicht: ein CPU-Lesezugriff auf das
+ * VRAM liefert unter PPSSPP mit GPU-Backend eine fast leere Flaeche (siehe den
+ * Block ueber dem Pausenhintergrund), der GE-Blocktransfer in den
+ * Hauptspeicher dagegen funktioniert auf beiden. Der Zwischenpuffer ist
+ * derselbe wie beim Pausenhintergrund -- 272 KB, die nicht doppelt anfallen
+ * duerfen -- weil sich beide Nutzer ausschliessen: z_play.c fragt
+ * PAUSE_BG_PRERENDER_SETUP und TRANS_TILE_SETUP im selben `if` ab, und das
+ * Pausenmenue haelt sein Standbild nur, solange sPauseBgActive gilt. Der Fall
+ * wird trotzdem geprueft und gezaehlt statt angenommen. */
+static void *sFbCapDst;
+static int sFbCapWidth;
+static int sFbCapHeight;
+/* 0 = nichts an, 1 = GE-Kopie ist angefordert, 2 = Kopie liegt im
+ * Zwischenpuffer und wartet auf die Wandlung durch die CPU (die erst NACH
+ * sceGuSync laufen darf -- vorher hat der GE sie noch nicht geschrieben). */
+static int sFbCapStage;
+unsigned int gPspFbCaptures;
+unsigned int gPspFbCaptureBusy;
+unsigned int gPspFbCaptureFails;
+
+void gfx_scegu_request_framebuffer_capture(void *dst, int width, int height) {
+    if ((dst == NULL) || (width <= 0) || (height <= 0)) {
+        gPspFbCaptureFails++;
+        return;
+    }
+    if (sPauseBgActive) {
+        /* Der Zwischenpuffer haelt gerade das Pausen-Standbild. Lieber gar
+         * nichts kopieren als es zerstoeren -- der Uebergang faellt dann auf
+         * das leere Gitternetz zurueck, das Menue bleibt heil. */
+        gPspFbCaptureBusy++;
+        return;
+    }
+    sFbCapDst = dst;
+    sFbCapWidth = width;
+    sFbCapHeight = height;
+    sFbCapStage = 1;
+}
+
+/* 5650 (Bildschirm) -> N64-RGBA5551, big-endian, mit Verkleinerung.
+ *
+ * Nearest neighbour: die Vorlage ist ein einzelnes Bild, das gleich darauf in
+ * 32er-Kacheln zerlegt und verzerrt wird -- eine Filterung waere dort nicht
+ * mehr zu sehen und kostet auf 76 800 Zielpunkten echte Millisekunden. */
+static void gfx_scegu_convert_capture(const uint16_t *src, int srcStride, int srcWidth, int srcHeight,
+                                      uint16_t *dst, int dstWidth, int dstHeight) {
+    /* 16.16-Festkomma, damit die Schleife ohne Division je Punkt auskommt. */
+    const uint32_t stepX = ((uint32_t)srcWidth << 16) / (uint32_t)dstWidth;
+    const uint32_t stepY = ((uint32_t)srcHeight << 16) / (uint32_t)dstHeight;
+    uint32_t posY = 0;
+    int y;
+
+    for (y = 0; y < dstHeight; y++) {
+        const uint16_t *row = src + (size_t)(posY >> 16) * (size_t)srcStride;
+        uint16_t *out = dst + (size_t)y * (size_t)dstWidth;
+        uint32_t posX = 0;
+        int x;
+
+        for (x = 0; x < dstWidth; x++) {
+            uint32_t c = row[posX >> 16];
+            /* 5:6:5 -> 5:5:5, gruen verliert sein unterstes Bit. */
+            uint32_t r = (c >> 11) & 0x1F;
+            uint32_t g = (c >> 6) & 0x1F;
+            uint32_t b = c & 0x1F;
+            /* N64-Bitlage, Alpha gesetzt (das Bild ist deckend). */
+            uint32_t n64 = (r << 11) | (g << 6) | (b << 1) | 1;
+
+            /* Big-endian ablegen: das hoechstwertige Byte zuerst im Speicher. */
+            out[x] = (uint16_t)((n64 >> 8) | (n64 << 8));
+            posX += stepX;
+        }
+        posY += stepY;
+    }
 }
 
 /* Der Puffer, in den GERADE gezeichnet wird -- als ABSOLUTE Adresse.
@@ -2524,6 +2623,24 @@ static void gfx_scegu_end_frame(void) {
         sPauseBgCaptureRequested = 0;
     }
 
+    /* Dieselbe Stelle, derselbe Grund: der Frame ist fertig gezeichnet und
+     * noch nicht getauscht. Nur die Kopie in den Hauptspeicher laeuft hier --
+     * die Wandlung ins N64-Format braucht die CPU und muss warten, bis der GE
+     * die Liste wirklich abgearbeitet hat (nach sceGuSync, weiter unten). */
+    if (sFbCapStage == 1) {
+        void *stage = gfx_scegu_pause_bg_buffer();
+
+        if (stage != NULL) {
+            sceGuCopyImage(GU_PSM_5650, 0, 0, BUF_WIDTH, SCR_HEIGHT, BUF_WIDTH, gfx_scegu_draw_buffer(), 0, 0,
+                           BUF_WIDTH, stage);
+            sceGuTexSync();
+            sFbCapStage = 2;
+        } else {
+            gPspFbCaptureFails++;
+            sFbCapStage = 0;
+        }
+    }
+
     gPspGeListBytes = (unsigned int)sceGuFinish();
     if (gPspGeListBytes > gPspGeListPeak) {
         gPspGeListPeak = gPspGeListBytes;
@@ -2550,6 +2667,25 @@ static void gfx_scegu_end_frame(void) {
     }
     sceGuSync(0, 0);
     PSP_DIAG_GFX("ge-sync");
+
+    /* Jetzt -- und keinen Aufruf frueher -- steht die Kopie im Zwischenpuffer.
+     * Der GE schreibt am Datencache vorbei, also muss der Bereich vor dem Lesen
+     * verworfen werden; und das Ergebnis wird gleich wieder vom GE als Textur
+     * gelesen, also muss es zurueckgeschrieben werden. Beide Richtungen: die
+     * Fehlerklasse aus Hardware-Sitzung 2. */
+    if (sFbCapStage == 2) {
+        if ((sPauseBgBuffer != NULL) && (sFbCapDst != NULL)) {
+            sceKernelDcacheWritebackInvalidateRange(sPauseBgBuffer, PSP_PAUSE_BG_BYTES);
+            gfx_scegu_convert_capture((const uint16_t *)sPauseBgBuffer, BUF_WIDTH, SCR_WIDTH, SCR_HEIGHT,
+                                      (uint16_t *)sFbCapDst, sFbCapWidth, sFbCapHeight);
+            sceKernelDcacheWritebackRange(sFbCapDst, (unsigned int)(sFbCapWidth * sFbCapHeight * 2));
+            gPspFbCaptures++;
+        } else {
+            gPspFbCaptureFails++;
+        }
+        sFbCapStage = 0;
+        sFbCapDst = NULL;
+    }
 
     /* Grab the finished picture here, between the GE going idle and the swap:
      * the buffer just drawn into is complete and nothing is reading it. After
