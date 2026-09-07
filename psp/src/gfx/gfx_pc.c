@@ -410,6 +410,9 @@ static struct RDP {
      * consulted alongside combine_cyc2_lerp_hi, so it cannot disturb the
      * materials the older flag governs. */
     bool combine_cyc2_alpha_mul_prim;
+    /* Zyklus 2 ist (COMBINED - 0) * SHADE + 0 -- die Deckkraft steckt dann im
+     * Vertexalpha statt in PRIM. Siehe combine_cycle2_alpha_mul_shade. */
+    bool combine_cyc2_alpha_mul_shade;
 
     struct RGBA env_color, prim_color, fog_color, fill_color;
     struct XYWidthHeight viewport, scissor;
@@ -695,6 +698,7 @@ typedef struct {
      * Measurement only. Do not add behaviour here without a number first. */
     uint32_t tex_off_draws;
     uint32_t tex_sc0_draws;
+
 } PspGfxFrameStats;
 
 PspGfxFrameStats gPspGfxStats;      /* live, currently being built */
@@ -1301,6 +1305,13 @@ extern int gPspGfxLerp2Enable;
  * as gPspGfxHackPreferTexel1, scoped to one triangle) and by the uv_tile
  * choice below, and doubles as the reentrancy guard that stops the second
  * pass from detecting itself as another LERP and recursing forever. */
+/* Rechnet der Basispass des Zwei-Textur-LERP seine Deckkraft gegen den
+ * Zweitpass auf? 1 = ja (richtig, Vorgabe), 0 = das alte Verhalten, bei dem
+ * die Flaeche zu deckend herauskam. Umschaltbar, weil dieser Pfad schon
+ * einmal still das Falsche gezeichnet hat und ein A/B im selben Bild die
+ * einzige ehrliche Pruefung ist. */
+int gPspLerp2AlphaCompensate = 1;
+
 int gPspLerp2SecondPass;
 uint32_t gPspBigTriTexW, gPspBigTriTexH;
 uint32_t gPspBigTriTex01, gPspBigTriCcId;
@@ -3159,6 +3170,46 @@ static inline uint8_t psp_fog_vertex_alpha(const struct LoadedVertex *v) {
     return (uint8_t)fog_z;
 }
 
+/* Does this material's BLENDER actually ask for fog?
+ *
+ * The RDP needs two separate things before a pixel is fogged, and this port
+ * only ever checked the first:
+ *
+ *   1. G_FOG in the geometry mode -- that makes the RSP write the fog factor
+ *      into the vertex alpha. It says the factor EXISTS, nothing more.
+ *   2. The cycle-1 blender's P input set to G_BL_CLR_FOG (that is what
+ *      G_RM_FOG_SHADE_A / G_RM_FOG_PRIM_A select) -- THAT is what makes the
+ *      blender lerp the finished pixel towards fog_color.
+ *
+ * OoT sets G_FOG once, high up in the scene's own display list, and leaves it
+ * set; the individual materials then choose an ordinary render mode
+ * (G_RM_AA_ZB_OPA_SURF and friends) that never selects the fog blender. On
+ * hardware those draws carry a fog factor that nothing reads, and stay
+ * unfogged. Gating only on G_FOG, as both fog modes here used to, paints flat
+ * fog_color over every one of them -- terrain, items, particles, NPC skin,
+ * whatever happens to be in the room -- and wherever the scene's fog_color is
+ * pale the object simply runs to white.
+ *
+ * reference/oot-psp-z2442 gates its own fog pass on exactly this bit
+ * (gfx_fast3d.c:3243 `use_fog`, carried to the fog draw via
+ * tri_pipeline.use_fog), and gfx_lookup_or_create_shader_program below already
+ * computes the identical expression for SHADER_OPT_FOG -- the two fog paths
+ * had simply drifted apart from it. */
+static inline bool psp_fog_blender_selects_fog(void) {
+    return (rdp.other_mode_l >> 30) == G_BL_CLR_FOG;
+}
+
+/* Draws that had a fog factor but no fog blender, i.e. the ones the gate above
+ * now spares. Non-zero is the measurement that the over-fogging was real and
+ * how widespread it was; zero in a scene that still looks wrong means the
+ * cause is elsewhere. */
+uint32_t gPspFogNoBlender;
+
+/* 1 = honour the blender bit (correct, the default), 0 = the old
+ * geometry-mode-only behaviour. Runtime-switchable so the two can be compared
+ * on the running game without a rebuild, the same reason gPspFogMode is. */
+int gPspFogBlenderGate = 1;
+
 static void psp_fog_disable(void) {
     if (rendering_state.fog_enabled != 0) {
         gfx_flush();
@@ -3183,6 +3234,14 @@ static void psp_fog_apply(void) {
     /* Mode 2 leaves the GE's hardware fog unit off entirely -- the two-pass
      * trigger near the end of gfx_sp_tri1 does the work instead. */
     if (gPspFogMode != 1 || (rsp.geometry_mode & G_FOG) != G_FOG) {
+        psp_fog_disable();
+        return;
+    }
+
+    /* ...and the blender has to be asking for it; see
+     * psp_fog_blender_selects_fog. */
+    if (gPspFogBlenderGate && !psp_fog_blender_selects_fog()) {
+        gPspFogNoBlender++;
         psp_fog_disable();
         return;
     }
@@ -4556,7 +4615,14 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx) {
          * flag is computed unconditionally at G_SETCOMBINE time from
          * whatever bits happen to be there, and only means anything once
          * G_SETOTHERMODE_H has actually turned 2-cycle mode on. */
-        if ((rdp.combine_cyc2_alpha_is_prim &&
+        if (rdp.combine_cyc2_alpha_mul_shade &&
+            (rdp.other_mode_h & (3U << G_MDSFT_CYCLETYPE)) == G_CYC_2CYCLE) {
+            /* Zyklus 2 multipliziert mit SHADE: die Deckkraft steht im
+             * Vertexalpha. Ohne diesen Zweig lief die Alphazeile ins Leere und
+             * lieferte 255 -- die Gischt am Wasserfall wurde deckend weiss.
+             * Siehe combine_cycle2_alpha_mul_shade. */
+            buf_vbo[buf_num_vert].color.a = clipped_vertices[i]->color.a;
+        } else if ((rdp.combine_cyc2_alpha_is_prim &&
              (rdp.other_mode_h & (3U << G_MDSFT_CYCLETYPE)) == G_CYC_2CYCLE) ||
             (cyc2_lerp && rdp.combine_cyc2_alpha_mul_prim)) {
             /* Second condition: cycle 2's alpha is COMBINED * PRIM over a
@@ -4577,6 +4643,44 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx) {
         if (gPspLerp2SecondPass) {
             buf_vbo[buf_num_vert].color.a =
                 (uint8_t)((buf_vbo[buf_num_vert].color.a * gPspLerp2MixApplied) / 255u);
+        } else if (lerp2 && gPspLerp2AlphaCompensate) {
+            /* GEGENRECHNUNG FUER DEN BASISPASS.
+             *
+             * Zwei hintereinander gemischte Durchgaenge mit den Alphas p und q
+             * lassen vom Hintergrund (1-p)(1-q) uebrig. Das N64-Material will
+             * aber (1-a) uebriglassen, mit a seiner eigenen Deckkraft, und die
+             * beiden Texturen im Verhaeltnis m mischen. Aufgeloest:
+             *
+             *     q = a*m                 (der Zweitpass, oben, war schon richtig)
+             *     p = a*(1-m) / (1-a*m)   (der Basispass -- das fehlte hier)
+             *
+             * Probe: (1-p)(1-q) = (1 - a(1-m)/(1-am))(1-am) = 1-am-a+am = 1-a.
+             *
+             * Bisher stand p = a, also blieb nur (1-a)(1-am) Hintergrund statt
+             * (1-a) -- die Flaeche kam zu deckend heraus. Bei DECKENDEN
+             * Materialien (a = 255) faellt die Division weg: p wird 255, q
+             * wird m, also genau das bisherige Verhalten. Der Boden, wofuer
+             * dieser Pfad urspruenglich gebaut wurde, kann sich dadurch nicht
+             * aendern.
+             *
+             * Dieselbe Rechnung steht in reference/oot-psp-z2442 als
+             * gfx_two_texture_blend_pass_alphas (gfx_fast3d.c:1731), dort im
+             * Zweig blendTextureAlpha == false -- unser Fall, weil der
+             * Mischfaktor aus ENV_ALPHA kommt und nicht aus dem Texturalpha.
+             * Gefunden ueber dessen Commit 5acc35166 "fix waterfalls". */
+            const uint32_t av = buf_vbo[buf_num_vert].color.a;
+            const uint32_t mv = lerp2_mix;
+            const uint32_t ovl = (av * mv + 127u) / 255u;
+            const uint32_t den = 255u - ovl;
+            uint32_t base = 0;
+
+            if (den != 0) {
+                base = (av * (255u - mv) + den / 2u) / den;
+                if (base > 255u) {
+                    base = 255u;
+                }
+            }
+            buf_vbo[buf_num_vert].color.a = (uint8_t)base;
         }
 #endif
 #if TARGET_PSP
@@ -4693,8 +4797,18 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx) {
      * special case (see psp_fog_apply); skipped here to save the draw
      * instead of submitting a triangle whose every vertex would come out at
      * alpha 0 anyway. */
-    if (!gPspFogSecondPass && gPspFogMode == 2 && (rsp.geometry_mode & G_FOG) == G_FOG &&
-        (rsp.fog_mul != 0 || rsp.fog_offset >= 255)) {
+    bool fog2_wanted = !gPspFogSecondPass && gPspFogMode == 2 &&
+                       (rsp.geometry_mode & G_FOG) == G_FOG &&
+                       (rsp.fog_mul != 0 || rsp.fog_offset >= 255);
+
+    /* The blender gate, counted separately so the counter measures exactly the
+     * draws this gate spares rather than every unfogged draw in the frame. */
+    if (fog2_wanted && gPspFogBlenderGate && !psp_fog_blender_selects_fog()) {
+        gPspFogNoBlender++;
+        fog2_wanted = false;
+    }
+
+    if (fog2_wanted) {
         gfx_flush(); /* the base pass must be in the framebuffer before fog blends over it */
         gfx_scegu_fog2_blend_begin();
         gPspFogSecondPass = 1;
@@ -5623,6 +5737,24 @@ static bool combine_cycle2_prim_env_lerp(uint32_t a1, uint32_t b1, uint32_t c1, 
  * with no claim about cycle 1. See combine_cyc2_alpha_mul_prim. */
 static bool combine_cycle2_alpha_mul_prim(uint32_t a1, uint32_t b1, uint32_t c1, uint32_t d1) {
     return (a1 == G_ACMUX_COMBINED) && (b1 == G_ACMUX_0) && (c1 == G_ACMUX_PRIMITIVE) &&
+           (d1 == G_ACMUX_0);
+}
+
+/* Derselbe Schnitt fuer SHADE: (COMBINED - 0) * SHADE + 0 in Zyklus 2.
+ *
+ * Die Gischt am Wasserfall in Zoras Reich (object_spot07_object_DL_000460)
+ * zeichnet drei Gruppen mit EINEM Farbcombiner, aber DREI verschiedenen
+ * Alphaketten: Gruppe 1 und 3 multiplizieren mit PRIMITIVE, Gruppe 2 -- das
+ * grosse Achteck, das im Bild deckend weiss stand -- mit SHADE. Der PRIM-Fall
+ * war hier behandelt, der SHADE-Fall nicht, und ohne Behandlung faellt das
+ * Alpha auf 255 zurueck: die Flaeche wird deckend statt halbtransparent.
+ *
+ * reference/oot-psp-z2442 hat exakt diese Luecke in Commit 5acc35166
+ * ("fix waterfalls") geschlossen, indem es neben gfx_cc_is_combined_mul_primitive
+ * ein gfx_cc_is_combined_mul_shade eingefuehrt hat. Dies ist dessen
+ * Entsprechung. */
+static bool combine_cycle2_alpha_mul_shade(uint32_t a1, uint32_t b1, uint32_t c1, uint32_t d1) {
+    return (a1 == G_ACMUX_COMBINED) && (b1 == G_ACMUX_0) && (c1 == G_ACMUX_SHADE) &&
            (d1 == G_ACMUX_0);
 }
 
@@ -6682,6 +6814,8 @@ static void gfx_run_dl(Gfx* cmd) {
                 }
                 rdp.combine_cyc2_alpha_mul_prim =
                     combine_cycle2_alpha_mul_prim(C1(21, 3), C1(3, 3), C1(18, 3), C1(0, 3));
+                rdp.combine_cyc2_alpha_mul_shade =
+                    combine_cycle2_alpha_mul_shade(C1(21, 3), C1(3, 3), C1(18, 3), C1(0, 3));
                 /* Zyklus 1 als (TEXEL0 - REG) * SKALAR + TEXEL0 -- siehe
                  * rdp.cyc1_ramp_reg. Nur die Operandenformen werden hier
                  * festgehalten; die Registerwerte selbst koennen sich bis zum

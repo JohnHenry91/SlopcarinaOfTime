@@ -187,12 +187,20 @@ extern int gPspGfxHackNoTexture;
  * scene with a fog colour and an in-place A/B is the only honest way to
  * judge it. */
 extern int gPspFogMode;
+/* Whether the fog pass honours the blender bit as well as G_FOG -- see
+ * psp_fog_blender_selects_fog in gfx_pc.c. On (the default) is correct;
+ * the menu entry is the way back to the old, over-fogging behaviour so the
+ * two can be compared on the same screen. */
+extern int gPspFogBlenderGate;
 /* Pillarboxing of 2D rectangles -- the "coloured box with black bars" bug.
  * See the long comment in gfx_draw_rectangle. */
 extern int gPspRect2dPillarbox;
 extern int gPspGfxHackPointFilter;
 extern int gPspGfxHackPreferTexel1;
 extern int gPspGfxLerp2Enable;
+/* Deckkraft-Gegenrechnung des Zwei-Textur-LERP -- siehe die Herleitung an
+ * gPspLerp2AlphaCompensate in gfx_pc.c. */
+extern int gPspLerp2AlphaCompensate;
 extern int gPspLerp2Force;
 extern int gPspLerp2ForceReimport;
 extern int gPspShotOnBgChange;
@@ -269,6 +277,19 @@ static const PspRenderHack sHacks[] = {
     /* Not really a toggle -- flipping it on performs the dump and it is turned
      * straight back off. Living in the same list keeps one place to look. */
     { "Disable distance fog", &gPspFogMode, 0 },
+    /* Aus = jeder Draw mit G_FOG im Geometriemodus wird benebelt, auch wenn
+     * sein Blender gar keinen Nebel anfordert. Das war bis 2026-09-07 das
+     * Verhalten und ist der Hauptverdaechtige der "laeuft auf Weiss"-Gruppe:
+     * flaches fog_color ueber Terrain, Items, Partikel und NPC-Haut zugleich.
+     * Der Eintrag stellt es wieder her, damit beides am selben Ort im selben
+     * Bild verglichen werden kann. */
+    { "Fog: Blender-Bit ignorieren (alt, uebernebelt)", &gPspFogBlenderGate, 0 },
+    /* Aus = der Basispass des Zwei-Textur-LERP nimmt wieder die volle
+     * Materialdeckkraft, statt sie gegen den Zweitpass aufzurechnen. Das war
+     * bis 2026-09-07 das Verhalten und macht halbtransparente Zwei-Textur-
+     * Flaechen zu deckend -- die Gischt am Wasserfall in Zoras Reich ist der
+     * Fall, an dem es aufgefallen ist. */
+    { "LERP: Deckkraft NICHT gegenrechnen (alt)", &gPspLerp2AlphaCompensate, 0 },
     /* Both this entry and the one above write &gPspFogMode, so toggling both
      * on leaves whichever was toggled LAST in charge -- same as toggling any
      * other pair of mutually exclusive diagnostics here, not a new problem.
