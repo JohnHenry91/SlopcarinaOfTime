@@ -2116,11 +2116,35 @@ void gfx_scegu_lerp2_blend_end(void) {
  * alpha-tested cutout (foliage, a grate) from getting a flat fog-coloured
  * quad drawn over the holes: a discarded pixel never had its depth written,
  * so it can never compare equal here either. */
-void gfx_scegu_fog2_blend_begin(void) {
+/* Der Nebel-Zweitpass zeichnet dieselbe Geometrie noch einmal in fog_color,
+ * mit dem Nebelfaktor als Alpha. Drei Zustaende muessen dafuer ausdruecklich
+ * gesetzt werden -- alle drei fehlten, alle drei sind gegen
+ * reference/oot-psp-z2442 (gfx_scegu.c:1611 gfx_scegu_draw_fog_triangles)
+ * abgeglichen:
+ *
+ * 1. ALPHATEST AUS. Bei Materialien mit CVG_X_ALPHA steht der Test auf
+ *    GU_GREATER 0x55. Im Basispass ist das richtig (harte Kante an Laub und
+ *    Gittern), im Nebelpass ist das Alpha aber der NEBELFAKTOR -- der Test
+ *    warf damit jeden Nebel unter 33 % Deckkraft ersatzlos weg und liess den
+ *    darueber stehen. Das ist eine harte Kante quer durch den Nebel, die beim
+ *    Drehen der Kamera wandert.
+ *
+ * 2. KEINE TIEFE SCHREIBEN. Der Pass liegt exakt auf dem Basispass; er darf
+ *    den Z-Wert nicht noch einmal schreiben.
+ *
+ * 3. GU_EQUAL NUR, WENN DER BASISPASS TIEFE GESCHRIEBEN HAT. Sonst steht im
+ *    Tiefenpuffer der Wert irgendeiner ANDEREN Flaeche, und der Vergleich
+ *    schlaegt fuer die ganze Flaeche fehl -- transparente Geometrie bekam so
+ *    nie Nebel. Ohne Tiefenschreiben bleibt es beim gewoehnlichen Test. */
+void gfx_scegu_fog2_blend_begin(bool depth_test, bool depth_write) {
     sceGuDisable(GU_TEXTURE_2D);
+    sceGuDisable(GU_ALPHA_TEST);
+    sceGuDepthMask(GU_TRUE); /* GU_TRUE == "nicht schreiben", s. set_depth_mask */
     sceGuEnable(GU_BLEND);
     sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0);
-    sceGuDepthFunc(GU_EQUAL);
+    if (depth_test && depth_write) {
+        sceGuDepthFunc(GU_EQUAL);
+    }
 }
 
 /* Hand GU_TEXTURE_2D and the depth func back exactly as gfx_pc.c's own state
@@ -2130,8 +2154,14 @@ void gfx_scegu_fog2_blend_begin(void) {
  * deliberately makes none, so leaving it disabled would silently carry over
  * into whatever ordinary draw comes next. `textured` is the caller's own
  * used_textures[0]||[1] for the material this fog pass was drawn for. */
-void gfx_scegu_fog2_blend_end(bool textured) {
+void gfx_scegu_fog2_blend_end(bool textured, bool depth_write, bool alpha_test) {
     sceGuDepthFunc(GU_GEQUAL); /* matches gfx_scegu_set_depth_test's own func */
+    sceGuDepthMask(depth_write ? GU_FALSE : GU_TRUE);
+    if (alpha_test) {
+        /* Der Basispass hatte ihn an (CVG_X_ALPHA); siehe gfx_scegu_apply_shader. */
+        sceGuEnable(GU_ALPHA_TEST);
+        sceGuAlphaFunc(GU_GREATER, 0x55, 0xff);
+    }
     if (textured) {
         sceGuEnable(GU_TEXTURE_2D);
     } else {

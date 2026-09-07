@@ -92,8 +92,8 @@ extern void gfx_scegu_lerp2_blend_end(void);
  * second pass (see gPspFogSecondPass in gfx_sp_tri1). `textured` tells
  * blend_end whether GU_TEXTURE_2D has to come back on, since the GE only
  * re-applies that on a shader change and this pass deliberately makes none. */
-extern void gfx_scegu_fog2_blend_begin(void);
-extern void gfx_scegu_fog2_blend_end(bool textured);
+extern void gfx_scegu_fog2_blend_begin(bool depth_test, bool depth_write);
+extern void gfx_scegu_fog2_blend_end(bool textured, bool depth_write, bool alpha_test);
 extern float identity_matrix[4][4];
 
 struct RGBA {
@@ -116,6 +116,21 @@ struct LoadedVertex {
      * DRAW time, so any gap between load and draw silently re-transforms the
      * vertex under a later matrix. Probe for exactly that gap. */
     uint32_t mtx_slot_at_load;
+    /* The N64 fog factor for THIS vertex, computed at G_VTX time from the
+     * unclipped z/w -- the RSP writes it into shade alpha there, and clipping
+     * then interpolates the finished value linearly like any other vertex
+     * attribute. Kept beside color.a rather than in it because this port's
+     * base pass still needs the material's own alpha; only fog mode 2's second
+     * pass reads this. Recomputing it after clipping instead (what this port
+     * did until now) is NOT the same thing: at a clip vertex the perspective-
+     * correct depth is far beyond the linear midpoint, so edge-clipped
+     * triangles came out much more fogged than on hardware -- visible as fog
+     * that is strong on one side of the screen, absent on the other, and that
+     * wanders while the camera turns. reference/libultraship
+     * (fast/interpreter.cpp:1711) does it at vertex load, and so does
+     * sm64-port; the commented-out original in gfx_sp_vertex below was already
+     * in the right place. */
+    uint8_t fog_a;
 } __attribute__((packed, aligned(16)));
 
 typedef struct VertexColor {
@@ -904,6 +919,9 @@ void gfx_clip_interpolate_vert(struct LoadedVertex* out, const struct  LoadedVer
     out->color.g = lhs->color.g + (rhs->color.g - lhs->color.g) * factor;
     out->color.b = lhs->color.b + (rhs->color.b - lhs->color.b) * factor;
     out->color.a = lhs->color.a + (rhs->color.a - lhs->color.a) * factor;
+    /* Linear, exactly like the colour channels -- that IS the hardware
+     * behaviour; see the comment on LoadedVertex::fog_a. */
+    out->fog_a = (uint8_t)(lhs->fog_a + (rhs->fog_a - lhs->fog_a) * factor);
     // texture
     out->u = lhs->u + (rhs->u - lhs->u) * factor;
     out->v = lhs->v + (rhs->v - lhs->v) * factor;
@@ -2953,6 +2971,35 @@ static void gfx_sp_vertex(size_t n_vertices, size_t dest_index, const Vtx *verti
         d->_z = z;
         d->_w = w;
 
+        /* The fog factor belongs HERE, at G_VTX time, on the unclipped z/w --
+         * that is where the RSP computes it, and clipping then carries it as an
+         * ordinary interpolated attribute. See LoadedVertex::fog_a. The formula
+         * is the one from the (previously dead) block further down and from
+         * reference/libultraship fast/interpreter.cpp:1711, unchanged.
+         *
+         * Computed unconditionally rather than under `geometry_mode & G_FOG`:
+         * the geometry mode can change between the G_VTX that loads a vertex
+         * and the G_TRI that draws it, and a stale value from a previous batch
+         * would be worse than an unused one. It is a handful of instructions
+         * per vertex. */
+        {
+            float fw = w;
+            float finv;
+            float fog_z;
+
+            if (fabsf(fw) < 0.001f) {
+                fw = 0.001f; /* avoid the division by zero */
+            }
+            finv = 1.0f / fw;
+            if (finv < 0.0f) {
+                finv = 32767.0f; /* behind the eye: fully fogged */
+            }
+            fog_z = z * finv * (float)rsp.fog_mul + (float)rsp.fog_offset;
+            if (fog_z < 0.0f) fog_z = 0.0f;
+            if (fog_z > 255.0f) fog_z = 255.0f;
+            d->fog_a = (uint8_t)fog_z;
+        }
+
 #if TARGET_PSP
         if (gPspSkyTriMark && gPspSkyVtxOutCount < 256) {
             float *o = gPspSkyVtxOut[gPspSkyVtxOutCount++];
@@ -3148,6 +3195,16 @@ uint32_t gPspFog2Draws;
  * above and the dead code in gfx_sp_vertex this replaces, but evaluated per
  * vertex AFTER clipping (v->_z/_w, not the pre-transform x/y/z/w) since that
  * is what is available at the vertex-buffering site in gfx_sp_tri1. */
+/* 1 = take the fog factor the vertex carries from G_VTX time (correct, the
+ * default), 0 = the old behaviour of recomputing it from the CLIPPED vertex.
+ * Runtime-switchable so the two can be held against each other in the same
+ * scene without a rebuild, the same reason gPspFogMode and gPspFogBlenderGate
+ * are. Measured difference: only clipped triangles change, i.e. the screen
+ * edges -- which is exactly where the wrong version showed. */
+int gPspFogVtxAtLoad = 1;
+
+/* The old, wrong-place version. Kept ONLY so gPspFogVtxAtLoad can switch back
+ * to it for comparison; nothing else may call it. */
 static inline uint8_t psp_fog_vertex_alpha(const struct LoadedVertex *v) {
     if (rsp.fog_mul == 0) {
         /* Gfx_SetFog's specials (see psp_fog_apply): offset >= 255 is
@@ -4745,7 +4802,9 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx) {
             buf_vbo[buf_num_vert].color.r = rdp.fog_color.r;
             buf_vbo[buf_num_vert].color.g = rdp.fog_color.g;
             buf_vbo[buf_num_vert].color.b = rdp.fog_color.b;
-            buf_vbo[buf_num_vert].color.a = psp_fog_vertex_alpha(clipped_vertices[i]);
+            buf_vbo[buf_num_vert].color.a =
+                gPspFogVtxAtLoad ? clipped_vertices[i]->fog_a
+                                 : psp_fog_vertex_alpha(clipped_vertices[i]);
         }
 #endif
         buf_num_vert++;
@@ -4825,12 +4884,21 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx) {
 
     if (fog2_wanted) {
         gfx_flush(); /* the base pass must be in the framebuffer before fog blends over it */
-        gfx_scegu_fog2_blend_begin();
+        /* Der Zustand, den der Basispass gerade hinterlassen hat -- der Pass
+         * muss ihn kennen (GU_EQUAL nur bei geschriebener Tiefe) und danach
+         * genau ihn wiederherstellen. Siehe gfx_scegu_fog2_blend_begin. */
+        const bool fog2_depth_test  = rendering_state.depth_test;
+        const bool fog2_depth_write = rendering_state.depth_mask;
+        const bool fog2_alpha_test  =
+            (rdp.other_mode_l & CVG_X_ALPHA) == CVG_X_ALPHA;
+
+        gfx_scegu_fog2_blend_begin(fog2_depth_test, fog2_depth_write);
         gPspFogSecondPass = 1;
         gfx_sp_tri1(vtx1_idx, vtx2_idx, vtx3_idx);
         gfx_flush();
         gPspFogSecondPass = 0;
-        gfx_scegu_fog2_blend_end(used_textures[0] || used_textures[1]);
+        gfx_scegu_fog2_blend_end(used_textures[0] || used_textures[1],
+                                 fog2_depth_write, fog2_alpha_test);
         gPspFog2Draws++;
     }
 #endif

@@ -192,6 +192,7 @@ extern int gPspFogMode;
  * the menu entry is the way back to the old, over-fogging behaviour so the
  * two can be compared on the same screen. */
 extern int gPspFogBlenderGate;
+extern int gPspFogVtxAtLoad;
 /* Pillarboxing of 2D rectangles -- the "coloured box with black bars" bug.
  * See the long comment in gfx_draw_rectangle. */
 extern int gPspRect2dPillarbox;
@@ -284,6 +285,14 @@ static const PspRenderHack sHacks[] = {
      * Der Eintrag stellt es wieder her, damit beides am selben Ort im selben
      * Bild verglichen werden kann. */
     { "Fog: Blender-Bit ignorieren (alt, uebernebelt)", &gPspFogBlenderGate, 0 },
+    /* Aus = der Nebelfaktor wird wieder aus dem GESCHNITTENEN Vertex gerechnet
+     * statt beim Laden des Vertex. Das war bis 2026-09-07 das Verhalten: am
+     * Schnittpunkt liegt die perspektivisch korrekte Tiefe weit ueber dem
+     * linearen Zwischenwert, den die RSP dort haette, also wurden am BILDRAND
+     * geschnittene Dreiecke viel zu stark benebelt -- Nebel links da, rechts
+     * weg, und beim Drehen wandernd. Der Eintrag stellt es zum Vergleich
+     * wieder her. */
+    { "Fog: Faktor erst nach dem Clipping (alt, Randfehler)", &gPspFogVtxAtLoad, 0 },
     /* Aus = der Basispass des Zwei-Textur-LERP nimmt wieder die volle
      * Materialdeckkraft, statt sie gegen den Zweitpass aufzurechnen. Das war
      * bis 2026-09-07 das Verhalten und macht halbtransparente Zwei-Textur-
