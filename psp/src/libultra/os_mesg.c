@@ -72,13 +72,51 @@ void PspOsMesgSetMainThread(void) {
 }
 
 /* Wait on `sema`, bounded if we are the main thread. Returns 0 on success. */
+/* Diagnostics for a wait that came back without the message. The return code
+ * was discarded, which hid the difference between the two things that look
+ * identical from every counter: a real timeout (main thread, 2 s) and a
+ * kernel error returned instantly (deleted or unknown semaphore). Measured at
+ * over a MILLION per second during a freeze, so it was never a timeout. */
+int gPspMesgWaitLastErr;
+SceUID gPspMesgWaitLastSema;
+unsigned int gPspMesgWaitErrCount;
+unsigned int gPspMesgWaitYields;
+
 static int PspMesgWait(SceUID sema) {
+    int ret;
+
+    if (sema < 0) {
+        gPspMesgWaitLastErr = 0;
+        gPspMesgWaitLastSema = sema;
+        ++gPspMesgWaitErrCount;
+        goto failed;
+    }
+
     if (sPspMainThreadId >= 0 && sceKernelGetThreadId() == sPspMainThreadId) {
         SceUInt timeout = PSP_MESG_MAIN_TIMEOUT_US;
 
-        return sceKernelWaitSema(sema, 1, &timeout) < 0 ? -1 : 0;
+        ret = sceKernelWaitSema(sema, 1, &timeout);
+    } else {
+        ret = sceKernelWaitSema(sema, 1, NULL);
     }
-    return sceKernelWaitSema(sema, 1, NULL) < 0 ? -1 : 0;
+    if (ret >= 0) {
+        return 0;
+    }
+    gPspMesgWaitLastErr = ret;
+    gPspMesgWaitLastSema = sema;
+    ++gPspMesgWaitErrCount;
+
+failed:
+    /* Do not hand a failure straight back to a `for(;;) osRecvMesg(BLOCK)`
+     * worker. DmaMgr and PadMgr are exactly that shape and they run ABOVE the
+     * render loop (see PspPriorityFromOSPri), so an instantly-failing wait
+     * turns into a busy spin that starves every lower-priority thread --
+     * measured: the renderer and the audio thread both stop dead while this
+     * one burns the CPU. Yielding costs a failing worker nothing and keeps a
+     * broken queue a slowdown instead of a frozen console. */
+    ++gPspMesgWaitYields;
+    sceKernelDelayThread(1000);
+    return -1;
 }
 
 /* Queue-table health.
@@ -97,17 +135,23 @@ unsigned int gPspMesgNoEntrySend;
 unsigned int gPspMesgNoEntryRecv;
 unsigned int gPspMesgLiveQueues;
 
-#define MAX_TRACKED_QUEUES 64
+/* 64 was not enough. Entries are never released -- libultra has no
+ * osDestroyMesgQueue, so a slot is only reclaimed when the SAME address is
+ * re-created -- and a session easily sees more than 64 distinct queue
+ * addresses (every DmaMgr_RequestSync builds one on the caller's stack, every
+ * scene load brings its own). 256 entries cost 5 KB and make eviction rare;
+ * the policy below makes it survivable when it does happen. */
+#define MAX_TRACKED_QUEUES 256
 
 typedef struct {
     OSMesgQueue* mq; /* NULL = free slot */
     SceUID semFree;
     SceUID semFull;
     SceUID mutex;
+    unsigned int lastUse; /* for the LRU eviction below; 0 = never used */
 } MesgQueueMapEntry;
 
 static MesgQueueMapEntry sQueueMap[MAX_TRACKED_QUEUES];
-static int sNextEvictIdx = 0;
 
 typedef struct {
     OSMesgQueue* queue;
@@ -126,11 +170,22 @@ static void DeleteEntrySemas(MesgQueueMapEntry* e) {
     if (e->mutex >= 0) {
         sceKernelDeleteSema(e->mutex);
     }
+    /* Blank the ids. Without this a deleted entry keeps POSITIVE handles that
+     * the kernel no longer knows, and nothing downstream can tell it apart
+     * from a healthy one: sceKernelWaitSema just fails instantly, forever. */
+    e->semFree = -1;
+    e->semFull = -1;
+    e->mutex = -1;
 }
+
+/* Ticks on every successful lookup, so `lastUse` orders the table by how
+ * recently each queue was actually touched. */
+static unsigned int sUseTick;
 
 static MesgQueueMapEntry* FindEntry(OSMesgQueue* mq) {
     for (int i = 0; i < MAX_TRACKED_QUEUES; i++) {
         if (sQueueMap[i].mq == mq) {
+            sQueueMap[i].lastUse = ++sUseTick;
             return &sQueueMap[i];
         }
     }
@@ -150,17 +205,41 @@ static MesgQueueMapEntry* AllocEntry(OSMesgQueue* mq) {
         }
     }
 
-    /* Table exhausted (shouldn't happen in practice — see MAX_TRACKED_QUEUES
-     * comment) — evict round-robin rather than leaking silently forever. */
-#if TARGET_PSP
+    /* Table exhausted: evict the LEAST RECENTLY USED entry.
+     *
+     * This used to evict round-robin from index 0, which is the worst possible
+     * choice: index 0 and 1 are the queues created earliest in the boot, and
+     * those are precisely the permanent ones -- DmaMgr's among them. Measured
+     * freeze: after two evictions DmaMgr's queue was gone from the table, so
+     * osRecvMesg(OS_MESG_BLOCK) returned -1 instantly instead of parking, and
+     * DmaMgr_ThreadEntry's `for(;;)` loop span at NINE MILLION calls per
+     * second. It runs at PSP priority 25, above the renderer (32) and the
+     * audio thread (29), so both simply stopped: a frozen console with no
+     * crash. gPspMesgNoEntryRecv was the counter that showed it.
+     *
+     * LRU cannot pick a queue like that: DmaMgr's is touched several times a
+     * second, so it is never the oldest. What gets evicted is what genuinely
+     * fell out of use -- a dead stack-local queue -- which is exactly the
+     * intent. */
     {
-        extern void PspDebugLogQueueEvict(void* evictedMq, void* newMq);
-        PspDebugLogQueueEvict((void*)sQueueMap[sNextEvictIdx].mq, (void*)mq);
-    }
+        unsigned int oldest = 0xFFFFFFFFu;
+        int victim = 0;
+
+        for (int i = 0; i < MAX_TRACKED_QUEUES; i++) {
+            if (sQueueMap[i].lastUse <= oldest) {
+                oldest = sQueueMap[i].lastUse;
+                victim = i;
+            }
+        }
+#if TARGET_PSP
+        {
+            extern void PspDebugLogQueueEvict(void* evictedMq, void* newMq);
+            PspDebugLogQueueEvict((void*)sQueueMap[victim].mq, (void*)mq);
+        }
 #endif
-    ++gPspMesgEvictions;
-    e = &sQueueMap[sNextEvictIdx];
-    sNextEvictIdx = (sNextEvictIdx + 1) % MAX_TRACKED_QUEUES;
+        ++gPspMesgEvictions;
+        e = &sQueueMap[victim];
+    }
     DeleteEntrySemas(e);
     return e;
 }
@@ -169,6 +248,11 @@ void osCreateMesgQueue(OSMesgQueue* mq, OSMesg* msgBuf, s32 count) {
     MesgQueueMapEntry* e = AllocEntry(mq);
 
     e->mq = mq;
+    /* A slot taken over from an evicted queue still carries that queue's old
+     * (lowest) lastUse. Without this the brand-new entry is immediately the
+     * LRU victim again, and the table would thrash on the newest queue rather
+     * than the coldest one. */
+    e->lastUse = ++sUseTick;
     e->semFree = sceKernelCreateSema("mqFree", 0, count, count, NULL);
     e->semFull = sceKernelCreateSema("mqFull", 0, 0, count, NULL);
     e->mutex = sceKernelCreateSema("mqMutex", 0, 1, 1, NULL);
@@ -207,6 +291,10 @@ s32 osSendMesg(OSMesgQueue* mq, OSMesg msg, s32 flag) {
 
     if (e == NULL) {
         ++gPspMesgNoEntrySend; /* queue unknown or evicted while still in use */
+        if (flag == OS_MESG_BLOCK) {
+            ++gPspMesgWaitYields;
+            sceKernelDelayThread(1000);
+        }
         return -1;
     }
 
@@ -277,6 +365,13 @@ s32 osRecvMesg(OSMesgQueue* mq, OSMesg* msg, s32 flag) {
 
     if (e == NULL) {
         ++gPspMesgNoEntryRecv; /* queue unknown or evicted while still in use */
+        if (flag == OS_MESG_BLOCK) {
+            /* Same reason as the yield in PspMesgWait: a worker whose queue
+             * vanished would otherwise spin here at millions of calls per
+             * second and starve every thread below it. */
+            ++gPspMesgWaitYields;
+            sceKernelDelayThread(1000);
+        }
         return -1;
     }
 
