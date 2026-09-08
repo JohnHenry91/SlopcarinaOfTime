@@ -6532,6 +6532,48 @@ static inline int gfx_addr_in_own_module(uintptr_t a) {
 }
 #endif
 
+#if TARGET_PSP
+/* WOHIN EIN UNAUFLOESBARER VERWEIS ZEIGT.
+ *
+ * seg_addr hat zwei Ausgaenge, und beide konnten bis 2026-09-08 eine Adresse
+ * liefern, die kein Arbeitsspeicher ist: das aufgeloeste
+ * `gSegments[n] + Versatz` (wenn gSegments[n] Muell ist) und das blanke
+ * `return (void*)w1` am Ende (Segment unbelegt oder Nummer ausser Bereich).
+ * Der Aufrufer dereferenziert das dann ungeprueft.
+ *
+ * Genau deshalb ist der Absturz gewandert: erst gfx_sp_movemem beim Kopieren
+ * einer Light_t (Read Word at 0x304D5E48), nach dem Waechter dort dann
+ * gfx_sp_tri1 beim Lesen von Texeln (Read Byte at 0x2309788C). Jede einzelne
+ * Zugriffsstelle abzusichern ist Flickwerk -- es gibt Dutzende. Der Ort, durch
+ * den ALLE muessen, ist diese Funktion. Dieselbe Ueberlegung wie bei
+ * PspRom_Read und THGA_AllocTail.
+ *
+ * Zurueckgegeben wird NICHT NULL, sondern ein kleiner genullter Puffer: ein
+ * Aufrufer, der NULL nicht prueft, stuerzt daran genauso ab, waehrend Nullen
+ * eine begrenzte Bildstoerung ergeben -- schwarze Textur, unbeleuchtetes
+ * Material -- und das Spiel weiterlaeuft. Genau die Haltung, die PspRom_Read
+ * schon hat: "refuse the transfer, record enough to identify the caller, and
+ * let the game continue with a bounded glitch".
+ *
+ * EINSCHRAENKUNG, bewusst in Kauf genommen: alle schlechten Verweise bekommen
+ * DENSELBEN Zeiger. Im Texturcache koennen dadurch zwei verschiedene kaputte
+ * Verweise als derselbe Eintrag gelten. Das ist harmlos, solange beide ohnehin
+ * nur Nullen liefern, faellt aber auf, falls hier je viel Verkehr auftritt --
+ * dann sagt der Zaehler es. */
+static uint8_t sPspSegSafe[64] __attribute__((aligned(16)));
+unsigned int gPspSegUnresolved;
+unsigned int gPspSegUnresolvedLast;
+
+static inline void *psp_seg_checked(uintptr_t a, uintptr_t raw) {
+    if (a < 0x08800000U || a >= 0x0C000000U) {
+        ++gPspSegUnresolved;
+        gPspSegUnresolvedLast = (unsigned int)raw;
+        return sPspSegSafe;
+    }
+    return (void *)a;
+}
+#endif
+
 static inline void *seg_addr(uintptr_t w1) {
     uint32_t segNum = SEGMENT_NUMBER(w1);
     if (segNum < NUM_SEGMENTS && gSegments[segNum] != 0) {
@@ -6673,9 +6715,17 @@ static inline void *seg_addr(uintptr_t w1) {
             }
         }
 #endif
+#if TARGET_PSP
+        return psp_seg_checked(gSegments[segNum] + SEGMENT_OFFSET(w1), w1);
+#else
         return (void *)(gSegments[segNum] + SEGMENT_OFFSET(w1));
+#endif
     }
+#if TARGET_PSP
+    return psp_seg_checked(w1, w1);
+#else
     return (void *) w1;
+#endif
 }
 
 #if TARGET_PSP
