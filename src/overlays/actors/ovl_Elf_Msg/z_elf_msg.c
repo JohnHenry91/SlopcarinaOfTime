@@ -150,6 +150,29 @@ s32 ElfMsg_WithinXZDistance(Vec3f* pos1, Vec3f* pos2, f32 distance) {
     return (SQ(pos2->x - pos1->x) + SQ(pos2->z - pos1->z)) < SQ(distance);
 }
 
+#if TARGET_PSP
+/* Wie oft war Navi nicht da, als ein Elf_Msg-Ausloeser sie ansprechen wollte.
+ *
+ * Belegt am Absturzbildschirm 2026-09-08: "Invalid Memory Access, Write Word
+ * at 0x00000288", PC in ElfMsg_CallNaviCylinder+0xb0, Aufrufkette
+ * Actor_UpdateAll -> Play_Update -> Graph_Update. Der fehlerhafte Befehl ist
+ * `sw a0, 0x288(a2)` mit a2 == 0, also `navi->elfMsg = this` mit navi == NULL.
+ * Der User war in einer Grotte und wollte sich heraus teleportieren.
+ *
+ * Das Original braucht die Pruefung nicht, weil Navi dort immer existiert --
+ * genau deshalb steht sie im Decomp nicht. Bei uns ist sie es offenbar nicht
+ * immer, und ohne Pruefung ist die Folge kein Grafikfehler, sondern ein
+ * Absturz, der den Emulator mitreisst.
+ *
+ * Ausgeschlossen als Ursache: fehlgeschlagene Speicheranforderung.
+ * gPspZeldaAllocFails stand zum Absturzzeitpunkt auf 0, Navis Aktor ist also
+ * nicht am vollen Arena gescheitert. WARUM naviActor NULL ist, ist damit noch
+ * offen -- der Zaehler sagt beim naechsten Nachsehen, ob es ein Einzelfall
+ * oder Dauerzustand ist. Ein Dauerzustand hiesse: Navi wird in dieser Szene
+ * gar nicht erzeugt, und das waere der eigentliche Fehler. */
+u32 gPspElfMsgNoNavi;
+#endif
+
 void ElfMsg_CallNaviCylinder(ElfMsg* this, PlayState* play) {
     Player* player = GET_PLAYER(play);
     EnElf* navi = (EnElf*)player->naviActor;
@@ -158,6 +181,15 @@ void ElfMsg_CallNaviCylinder(ElfMsg* this, PlayState* play) {
         (this->actor.world.pos.y <= player->actor.world.pos.y) &&
         ((player->actor.world.pos.y - this->actor.world.pos.y) < (100.0f * this->actor.scale.y))) {
         player->naviTextId = ElfMsg_GetMessageId(this);
+#if TARGET_PSP
+        /* Die Textnummer wird ABSICHTLICH auch ohne Navi gesetzt: sie steht im
+         * Player und ist der Teil, der die Nachricht ueberhaupt auszuloesen
+         * vermag. Nur der Rueckverweis in Navi faellt weg, wenn es keine gibt. */
+        if (navi == NULL) {
+            ++gPspElfMsgNoNavi;
+            return;
+        }
+#endif
         navi->elfMsg = this;
     }
 }

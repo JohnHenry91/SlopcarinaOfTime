@@ -2136,8 +2136,35 @@ void gfx_scegu_lerp2_blend_end(void) {
  *    Tiefenpuffer der Wert irgendeiner ANDEREN Flaeche, und der Vergleich
  *    schlaegt fuer die ganze Flaeche fehl -- transparente Geometrie bekam so
  *    nie Nebel. Ohne Tiefenschreiben bleibt es beim gewoehnlichen Test. */
-void gfx_scegu_fog2_blend_begin(bool depth_test, bool depth_write) {
-    sceGuDisable(GU_TEXTURE_2D);
+void gfx_scegu_fog2_blend_begin(bool depth_test, bool depth_write,
+                                bool cutout_textured, unsigned int fog_rgb) {
+    /* 4. AUSGESTANZTE MATERIALIEN BRAUCHEN IHRE TEXTUR AUCH IM NEBELPASS.
+     *
+     * Nachgetragen 2026-09-08, nachdem Baumkronen nachts ihr komplettes
+     * Blattrechteck als eingefaerbte Flaeche zeigten. Ursache: Punkt 1 oben
+     * schaltet den Alphatest ab -- richtig, weil das Alpha hier der
+     * Nebelfaktor ist -- aber ohne Textur gibt es dann NICHTS mehr, was die
+     * Loecher im Blattwerk offen haelt, und der Nebel legt sich ueber das
+     * ganze Rechteck. Vorher hat der Alphatest das zufaellig mit abgefangen.
+     *
+     * reference/oot-psp-z2442 (gfx_scegu.c:1611, Zweig useTextureAlpha) macht
+     * es richtig: Textur AN lassen, Tex-Env-Farbe auf die Nebelfarbe, und
+     * GU_TFX_BLEND mit GU_TCC_RGBA. Dann bleibt RGB konstant die Nebelfarbe
+     * (Vertexfarbe und Tex-Env-Farbe sind beide Nebel), waehrend das Alpha
+     * mit dem TEXELALPHA multipliziert wird -- die Loecher bekommen Alpha 0
+     * und bleiben offen. Genau dafuer traegt der Nebelpuffer die kopierten
+     * UVs mit.
+     *
+     * Nur fuer ausgestanzte Materialien (CVG_X_ALPHA und texturiert): bei
+     * allen anderen ist die Textur im Nebelpass ueberfluessig und das
+     * Abschalten billiger. */
+    if (cutout_textured) {
+        sceGuEnable(GU_TEXTURE_2D);
+        sceGuTexEnvColor(fog_rgb | 0xff000000u);
+        sceGuTexFunc(GU_TFX_BLEND, GU_TCC_RGBA);
+    } else {
+        sceGuDisable(GU_TEXTURE_2D);
+    }
     sceGuDisable(GU_ALPHA_TEST);
     sceGuDepthMask(GU_TRUE); /* GU_TRUE == "nicht schreiben", s. set_depth_mask */
     sceGuEnable(GU_BLEND);
@@ -2154,9 +2181,17 @@ void gfx_scegu_fog2_blend_begin(bool depth_test, bool depth_write) {
  * deliberately makes none, so leaving it disabled would silently carry over
  * into whatever ordinary draw comes next. `textured` is the caller's own
  * used_textures[0]||[1] for the material this fog pass was drawn for. */
-void gfx_scegu_fog2_blend_end(bool textured, bool depth_write, bool alpha_test) {
+void gfx_scegu_fog2_blend_end(bool textured, bool depth_write, bool alpha_test,
+                              bool cutout_textured) {
     sceGuDepthFunc(GU_GEQUAL); /* matches gfx_scegu_set_depth_test's own func */
     sceGuDepthMask(depth_write ? GU_FALSE : GU_TRUE);
+    if (cutout_textured) {
+        /* Aus den Zwischenspeichern zurueck, die der Basispass gefuellt hat --
+         * begin() aktualisiert sie absichtlich NICHT, damit hier der Zustand
+         * VOR dem Nebelpass steht und nicht der des Nebelpasses selbst. */
+        sceGuTexEnvColor(gPspLastTexEnvColor);
+        sceGuTexFunc((int)gPspLastTfxMode, (int)gPspLastTfxTcc);
+    }
     if (alpha_test) {
         /* Der Basispass hatte ihn an (CVG_X_ALPHA); siehe gfx_scegu_apply_shader. */
         sceGuEnable(GU_ALPHA_TEST);

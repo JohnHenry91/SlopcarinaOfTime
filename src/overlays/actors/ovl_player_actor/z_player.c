@@ -10755,6 +10755,14 @@ static void (*sStartModeFuncs[PLAYER_START_MODE_MAX])(PlayState* play, Player* t
     Player_StartMode_MoveForward,     // PLAYER_START_MODE_MOVE_FORWARD
 };
 
+#if TARGET_PSP
+/* Wie oft ein Respawn-Slot gelesen wurde, den nie jemand gefuellt hat.
+ * Belegt am laufenden Spiel 2026-09-08, siehe den langen Kommentar an der
+ * Verwendungsstelle unten. Bleibt der Zaehler 0, ist das Netz ueberfluessig --
+ * und das waere die gute Nachricht. */
+u32 gPspRespawnReturnEmpty;
+#endif
+
 void Player_Init(Actor* thisx, PlayState* play2) {
     Player* this = (Player*)thisx;
     PlayState* play = play2;
@@ -10799,6 +10807,32 @@ void Player_Init(Actor* thisx, PlayState* play2) {
     if (respawnFlag != 0) {
         if (respawnFlag == -3) {
             thisx->params = gSaveContext.respawn[RESPAWN_MODE_RETURN].playerParams;
+#if TARGET_PSP
+            /* NIE GEFUELLTER RUECKSPRUNG-SLOT -- Sicherheitsnetz.
+             *
+             * Gemessen 2026-09-08 am laufenden Spiel: respawn[RESPAWN_MODE_RETURN]
+             * stand komplett auf null (pos 0/0/0, entranceIndex 0x0000,
+             * playerParams 0x0000, data 0), waehrend respawn[RESPAWN_MODE_DOWN]
+             * daneben korrekt gefuellt war (0x00BB / 0x0DFF). Gefuellt wird der
+             * Slot vom Grotten-Eingang beim Hineinfallen; wer per Warp-Menue
+             * direkt in die Grotte springt, kommt an diesem Aktor vorbei.
+             *
+             * playerParams 0 heisst startMode == PLAYER_START_MODE_NOTHING, und
+             * daran haengt weiter unten der Block, der NAVI erzeugt. Folge:
+             * naviActor bleibt NULL fuer die ganze Sitzung, und der erste
+             * Elf_Msg-Ausloeser in Reichweite schreibt nach NULL+0x288 --
+             * gemessen 814 Mal, und einmal als harter Absturz.
+             *
+             * Ein echter Slot traegt IMMER einen Startmodus (PLAYER_PARAMS wird
+             * mit einem der PLAYER_START_MODE_* gebaut), exakt 0 kann er also
+             * nur sein, wenn nie jemand geschrieben hat. */
+            if (thisx->params == 0) {
+                extern u32 gPspRespawnReturnEmpty;
+
+                ++gPspRespawnReturnEmpty;
+                thisx->params = PLAYER_PARAMS(PLAYER_START_MODE_IDLE, 0);
+            }
+#endif
         } else {
             if ((respawnFlag == 1) || (respawnFlag == -1)) {
                 this->unk_A86 = -2;
@@ -10814,6 +10848,15 @@ void Player_Init(Actor* thisx, PlayState* play2) {
                 this->fallStartHeight = thisx->world.pos.y;
                 this->yaw = thisx->shape.rot.y = gSaveContext.respawn[respawnMode].yaw;
                 thisx->params = gSaveContext.respawn[respawnMode].playerParams;
+#if TARGET_PSP
+                /* Gleiches Netz fuer die uebrigen Slots -- siehe oben. */
+                if (thisx->params == 0) {
+                    extern u32 gPspRespawnReturnEmpty;
+
+                    ++gPspRespawnReturnEmpty;
+                    thisx->params = PLAYER_PARAMS(PLAYER_START_MODE_IDLE, 0);
+                }
+#endif
             }
 
             play->actorCtx.flags.tempSwch = gSaveContext.respawn[respawnMode].tempSwchFlags & 0xFFFFFF;

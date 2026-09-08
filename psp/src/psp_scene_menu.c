@@ -43,6 +43,7 @@
 #include "scene.h"
 #include "psp_screenshot.h"
 #include "save.h"
+#include "player.h"
 #include "psp_raw_input.h"
 #include "psp_scene_menu.h"
 #include "psp_frame_pace.h"
@@ -574,6 +575,27 @@ void PspSceneMenu_Update(PlayState* play) {
         PspSceneMenu_ApplyLayer(sPendingLayer);
         PspDiag_StepSync("  warp-layer-set");
         sPendingLayer = -1;
+
+        /* RUECKSPRUNG-SLOT MITFUELLEN.
+         *
+         * Wer per Warp-Menue direkt in eine Grotte springt, kommt an dem Aktor
+         * vorbei, der gSaveContext.respawn[RESPAWN_MODE_RETURN] fuellt --
+         * derselbe Slot, den die Grotte beim VERLASSEN wieder ausliest.
+         * Gemessen 2026-09-08: der Slot stand komplett auf null, also fuehrte
+         * "aus der Grotte heraus" nach entranceIndex 0 (ENTR_DEKU_TREE_0) mit
+         * playerParams 0. Beides falsch, und playerParams 0 kostete zusaetzlich
+         * Navi (siehe z_player.c, Player_Init).
+         *
+         * Also: der Warp setzt seinen eigenen Zieleingang als Rueckweg. Wer
+         * hineingewarpt ist, landet beim Verlassen wieder dort statt beim
+         * Deku-Baum. Ein Startmodus muss mit -- exakt 0 ist die Signatur
+         * "nie geschrieben", und genau daran haengt das Netz in Player_Init. */
+        gSaveContext.respawn[RESPAWN_MODE_RETURN].entranceIndex = sPendingEntrance;
+        gSaveContext.respawn[RESPAWN_MODE_RETURN].playerParams =
+            PLAYER_PARAMS(PLAYER_START_MODE_IDLE, 0);
+        gSaveContext.respawn[RESPAWN_MODE_RETURN].roomIndex = 0;
+        gSaveContext.respawn[RESPAWN_MODE_RETURN].data = 1;
+
         play->nextEntranceIndex = sPendingEntrance;
         play->transitionTrigger = TRANS_TRIGGER_START;
         play->transitionType = TRANS_TYPE_FADE_BLACK_FAST;

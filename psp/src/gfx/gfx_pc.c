@@ -92,8 +92,10 @@ extern void gfx_scegu_lerp2_blend_end(void);
  * second pass (see gPspFogSecondPass in gfx_sp_tri1). `textured` tells
  * blend_end whether GU_TEXTURE_2D has to come back on, since the GE only
  * re-applies that on a shader change and this pass deliberately makes none. */
-extern void gfx_scegu_fog2_blend_begin(bool depth_test, bool depth_write);
-extern void gfx_scegu_fog2_blend_end(bool textured, bool depth_write, bool alpha_test);
+extern void gfx_scegu_fog2_blend_begin(bool depth_test, bool depth_write,
+                                       bool cutout_textured, unsigned int fog_rgb);
+extern void gfx_scegu_fog2_blend_end(bool textured, bool depth_write, bool alpha_test,
+                                     bool cutout_textured);
 extern float identity_matrix[4][4];
 
 struct RGBA {
@@ -596,6 +598,11 @@ static bool sFogBatchDepthTest;
 static bool sFogBatchDepthWrite;
 static bool sFogBatchAlphaTest;
 static bool sFogBatchTextured;
+/* Ausgestanztes Material (CVG_X_ALPHA) MIT Textur -- dann muss der Nebelpass
+ * die Textur behalten, sonst faerbt er die Loecher mit ein. Siehe
+ * gfx_scegu_fog2_blend_begin, Punkt 4. */
+static bool sFogBatchCutout;
+static unsigned int sFogBatchColor;
 
 /* Two-texture terrain LERP, (TEXEL1 - TEXEL0) * ENV + TEXEL0. This single-TMU
  * pipeline can only bind one texture at a time, and the rule elsewhere keeps
@@ -1235,10 +1242,11 @@ static void gfx_flush(void) {
          * Zuruecksetzen der Zaehler stehen -- er benutzt dieselbe Laenge und
          * Dreieckszahl, weil es dieselben Dreiecke sind. */
         if (sFogBatch) {
-            gfx_scegu_fog2_blend_begin(sFogBatchDepthTest, sFogBatchDepthWrite);
+            gfx_scegu_fog2_blend_begin(sFogBatchDepthTest, sFogBatchDepthWrite,
+                                       sFogBatchCutout, sFogBatchColor);
             gfx_rapi->draw_triangles((float *)buf_vbo_fog, buf_vbo_len, buf_vbo_num_tris);
             gfx_scegu_fog2_blend_end(sFogBatchTextured, sFogBatchDepthWrite,
-                                     sFogBatchAlphaTest);
+                                     sFogBatchAlphaTest, sFogBatchCutout);
             gPspFog2Draws++;
         }
 #endif
@@ -4514,7 +4522,9 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx) {
         (fog2_batched != sFogBatch || lerp2_batched != sLerp2Batch ||
          (lerp2_batched && sLerp2BatchMix != lerp2_mix) ||
          (fog2_batched && (sFogBatchDepthTest != rendering_state.depth_test ||
-                           sFogBatchDepthWrite != rendering_state.depth_mask)))) {
+                           sFogBatchDepthWrite != rendering_state.depth_mask ||
+                           sFogBatchCutout != (((rdp.other_mode_l & CVG_X_ALPHA) == CVG_X_ALPHA) &&
+                                               (used_textures[0] || used_textures[1])))))) {
         /* Zustandswechsel mitten im Stapel -- erst raus damit, sonst bekaemen
          * Nebel oder LERP den Zustand des naechsten Materials. */
         gfx_flush();
@@ -4526,6 +4536,13 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx) {
         sFogBatchDepthWrite = rendering_state.depth_mask;
         sFogBatchAlphaTest = (rdp.other_mode_l & CVG_X_ALPHA) == CVG_X_ALPHA;
         sFogBatchTextured = used_textures[0] || used_textures[1];
+        sFogBatchCutout = sFogBatchAlphaTest && sFogBatchTextured;
+        /* Die GE nimmt 0x00BBGGRR. Muss mitgespeichert werden: gezeichnet wird
+         * erst beim Flush, und bis dahin kann rdp.fog_color laengst die des
+         * naechsten Materials sein. */
+        sFogBatchColor = ((unsigned int)rdp.fog_color.b << 16) |
+                         ((unsigned int)rdp.fog_color.g << 8) |
+                         ((unsigned int)rdp.fog_color.r);
     }
     if (lerp2_batched) {
         sLerp2Batch = true;
