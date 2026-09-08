@@ -81,7 +81,31 @@ s32 func_808C0CC8(BgZg* this) {
 }
 
 void func_808C0CD4(BgZg* this, PlayState* play) {
-#if PLATFORM_N64
+#if PLATFORM_N64 && !TARGET_PSP
+    /* `&& !TARGET_PSP` NACHGETRAGEN 2026-09-08 -- Absturz beim Wechsel von
+     * Ganons Bossraum in den Turmeinsturz, mit voller Aufrufkette:
+     *
+     *     Invalid Memory Access, Read Word at 0x200002E8 (sz 4)
+     *     PC func_808C0CD4+0x4 <- Actor_UpdateAll <- Play_Update <- Graph_Update
+     *
+     * IO_READ(0x2E8) ist `*(vu32*)(0x2E8 | 0xA0000000)`, also N64-RDRAM ueber
+     * KSEG1 -- Speicher, den es auf der PSP nicht gibt; PPSSPP meldet die
+     * Adresse maskiert als 0x200002E8, was bitgenau passt.
+     *
+     * Der Block haengt an PLATFORM_N64, und Makefile.psp setzt PLATFORM_N64=1
+     * ABSICHTLICH (es haelt portierte src/-Dateien auf denselben #if-Zweigen,
+     * die ein echter N64-Bau nimmt). Diese Stelle ist die Ausnahme: sie greift
+     * auf HARDWARE zu statt auf Spiellogik.
+     *
+     * Geprueft, dass es die EINZIGE solche Stelle im Spielcode ist: von den 182
+     * IO_READ/IO_WRITE im Baum liegen alle uebrigen in libleo (64DD, nicht
+     * gebaut), in src/boot/cic6105.c und driverominit.c (beide nicht im Bau)
+     * oder im N64-Zweig von src/audio/internal/os.c, dessen osAiSetNextBuffer
+     * laengst einen eigenen TARGET_PSP-Pfad hat.
+     *
+     * Ersatzlos streichen ist auch spielerisch richtig: waere die Pruefung
+     * fehlgeschlagen, haette sie `return` gemacht und die Gitterstaebe haetten
+     * sich nie geoeffnet -- ein Steckenbleiben in Ganons Turm. */
     // Anti-piracy check, bars will not open if the check fails.
     // The address 0x000002E8 is near the start of RDRAM, and is written when IPL3 copies itself to
     // RDRAM after RDRAM has been initialized. Specifically, this is an instruction from some
