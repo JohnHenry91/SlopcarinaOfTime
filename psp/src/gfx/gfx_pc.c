@@ -528,6 +528,75 @@ typedef struct psp_fast_t {
 } psp_fast_t;
 static psp_fast_t buf_vbo[MAX_BUFFERED  * 3] __attribute__ ((aligned (32))); // 3 vertices in a triangle and 26 floats per vtx
 
+/* DER NEBEL-ZWEITPASS, GESTAPELT.
+ *
+ * Bis 2026-09-07 abends lief er PRO DREIECK: gfx_flush(), Zustand setzen, das
+ * eine Dreieck noch einmal durch gfx_sp_tri1 schicken, gfx_flush(), Zustand
+ * zuruecksetzen. Zwei Flushes je benebeltem Dreieck, und jeder Flush zeichnete
+ * genau ein Dreieck -- das Gegenteil dessen, wozu ein Vertexpuffer da ist.
+ *
+ * Gemessen im Brunnen-Raum mit den Skulltulas: 5 063 Flushes bei 5 349
+ * Dreiecken, also fast einer pro Dreieck. Am laufenden Spiel gegengeprueft,
+ * indem gPspFogMode zur Laufzeit auf 0 gesetzt wurde: 11,7 fps mit Nebel,
+ * 19,3 fps ohne. Der Zweitpass kostete rund 40 % der Bildzeit. (Die aeltere
+ * Notiz "der Zweipass kostet 6 %" galt fuer eine andere Szene und ist fuer
+ * diese hier widerlegt.)
+ *
+ * Jetzt wie reference/oot-psp-z2442 (gfx_fast3d.c:1537-1573,
+ * gfx_scegu_draw_fog_triangles): die Nebelvertices werden in DERSELBEN
+ * Schleife mitgeschrieben, die den Basispass puffert, und in gfx_flush EINMAL
+ * JE STAPEL gezeichnet. Kein Flush pro Dreieck mehr.
+ *
+ * Der Puffer hat denselben Vertextyp wie buf_vbo -- nicht aus Bequemlichkeit,
+ * sondern weil damit Position, Clipping und UV nicht auseinanderlaufen
+ * koennen: sie werden kopiert, nicht neu gerechnet. Genau die Sorte
+ * Duplikation, an der der frühere LERP-Anlauf gescheitert ist (siehe dessen
+ * Kommentar weiter unten), wird so vermieden. */
+static psp_fast_t buf_vbo_fog[MAX_BUFFERED * 3] __attribute__ ((aligned (32)));
+
+/* Traegt der laufende Stapel einen Nebelpass -- und mit welchem Zustand.
+ * Aendert sich einer dieser Werte, muss der Stapel vorher raus, sonst bekaeme
+ * er den Zustand des naechsten Materials. */
+/* Definiert weiter unten bei psp_fog_apply; hier vorgezogen, weil gfx_flush
+ * ueber tausend Zeilen frueher steht als die Nebelverwaltung. */
+extern uint32_t gPspFog2Draws;
+extern int gPspFogVtxAtLoad;
+extern int gPspLerp2SecondPass;
+extern uint32_t gPspLerp2Draws;
+static void gfx_lerp2_assert_texture_state(void);
+
+/* DER LERP-ZWEITPASS, GESTAPELT -- und warum als SEITENARRAY, nicht als
+ * zweiter Vertexpuffer.
+ *
+ * Der Kommentar am LERP-Block weiter unten haelt einen frueheren Anlauf fest:
+ * "hand-built a second vertex buffer and a dedicated draw call: it ran but
+ * painted the wrong thing anyway, because keeping two buffers and two code
+ * paths in lockstep is exactly the kind of duplication that silently drifts."
+ * Diese Warnung gilt weiter -- deshalb wird sie hier NICHT ignoriert, sondern
+ * umgangen.
+ *
+ * reference/oot-psp-z2442 (gfx_fast3d.c:1513-1533) macht es so: es merkt sich
+ * je Vertex nur die DREI Werte, die sich zwischen den beiden Durchgaengen
+ * ueberhaupt unterscheiden -- u, v der zweiten Kachel und das Alpha des
+ * Zweitpasses -- und ueberschreibt damit buf_vbo AN ORT UND STELLE, bevor es
+ * ein zweites Mal gezeichnet wird. Position, Clipping und Reihenfolge koennen
+ * damit gar nicht abweichen: es sind physisch dieselben Vertices. Genau das
+ * unterscheidet diesen Weg vom gescheiterten. */
+typedef struct psp_lerp2_side_t {
+    float u, v;
+    uint8_t a;
+} psp_lerp2_side_t;
+static psp_lerp2_side_t buf_vbo_tex1[MAX_BUFFERED * 3];
+
+static bool sLerp2Batch;
+static uint8_t sLerp2BatchMix;
+
+static bool sFogBatch;
+static bool sFogBatchDepthTest;
+static bool sFogBatchDepthWrite;
+static bool sFogBatchAlphaTest;
+static bool sFogBatchTextured;
+
 /* Two-texture terrain LERP, (TEXEL1 - TEXEL0) * ENV + TEXEL0. This single-TMU
  * pipeline can only bind one texture at a time, and the rule elsewhere keeps
  * TEXEL0, i.e. always the blurry half; that is the measured cause of "the
@@ -1138,6 +1207,41 @@ static void gfx_flush(void) {
         GFXSTAT_INC(flushes);
         GFXSTAT_ADD(tris_drawn, buf_vbo_num_tris);
         gfx_rapi->draw_triangles((float *)buf_vbo, buf_vbo_len, buf_vbo_num_tris);
+#if TARGET_PSP
+        /* Der LERP-Zweitpass, EIN Draw fuer den ganzen Stapel. Steht VOR dem
+         * Nebel: der Nebel muss sich ueber das fertig gemischte Bild legen,
+         * nicht nur ueber die erste Haelfte -- dieselbe Reihenfolge, die der
+         * alte Pro-Dreieck-Weg ueber die Position seiner Bloecke herstellte. */
+        if (sLerp2Batch) {
+            size_t v;
+
+            gfx_scegu_lerp2_blend_begin(sLerp2BatchMix);
+            gPspLerp2SecondPass = 1;
+            gfx_lerp2_assert_texture_state();
+            /* AN ORT UND STELLE -- siehe den Kommentar bei buf_vbo_tex1. */
+            for (v = 0; v < buf_num_vert; v++) {
+                buf_vbo[v].u = buf_vbo_tex1[v].u;
+                buf_vbo[v].v = buf_vbo_tex1[v].v;
+                buf_vbo[v].color.a = buf_vbo_tex1[v].a;
+            }
+            gfx_rapi->draw_triangles((float *)buf_vbo, buf_vbo_len, buf_vbo_num_tris);
+            gPspLerp2SecondPass = 0;
+            gfx_lerp2_assert_texture_state();
+            gfx_scegu_lerp2_blend_end();
+            gPspLerp2Draws++;
+        }
+
+        /* Der Nebelstapel, EIN Draw fuer den ganzen Puffer. Muss vor dem
+         * Zuruecksetzen der Zaehler stehen -- er benutzt dieselbe Laenge und
+         * Dreieckszahl, weil es dieselben Dreiecke sind. */
+        if (sFogBatch) {
+            gfx_scegu_fog2_blend_begin(sFogBatchDepthTest, sFogBatchDepthWrite);
+            gfx_rapi->draw_triangles((float *)buf_vbo_fog, buf_vbo_len, buf_vbo_num_tris);
+            gfx_scegu_fog2_blend_end(sFogBatchTextured, sFogBatchDepthWrite,
+                                     sFogBatchAlphaTest);
+            gPspFog2Draws++;
+        }
+#endif
         buf_vbo_len = 0;
         buf_num_vert = 0;
         buf_vbo_num_tris = 0;
@@ -1146,6 +1250,12 @@ static void gfx_flush(void) {
             printf("f: %d %d\n", num, (int)(t1 - t0));
         }*/
     }
+#if TARGET_PSP
+    /* Auch dann zuruecksetzen, wenn nichts zu zeichnen war: der naechste
+     * Stapel entscheidet selbst, ob er Nebel oder LERP traegt. */
+    sFogBatch = false;
+    sLerp2Batch = false;
+#endif
 }
 
 static struct ShaderProgram *gfx_lookup_or_create_shader_program(uint32_t shader_id) {
@@ -4376,6 +4486,59 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx) {
         gfx_flush();
     }
 
+#if TARGET_PSP
+    /* Traegt DIESES Dreieck einen Nebelpass? Die Frage muss VOR der
+     * Vertexschleife beantwortet sein, weil die Nebelvertices dort mitlaufen.
+     *
+     * fog_mul == 0 && fog_offset < 255 ist Gfx_SetFogs Sonderfall "gar kein
+     * Nebel" (siehe psp_fog_apply); dann waere jeder Vertex ohnehin bei
+     * Alpha 0, und der Draw ist gespart. */
+    bool fog2_wanted = !gPspLerp2SecondPass && gPspFogMode == 2 &&
+                       (rsp.geometry_mode & G_FOG) == G_FOG &&
+                       (rsp.fog_mul != 0 || rsp.fog_offset >= 255);
+
+    /* Das Blender-Gatter, getrennt gezaehlt, damit der Zaehler genau die Draws
+     * misst, die dieses Gatter verschont, und nicht jeden unbenebelten Draw. */
+    if (fog2_wanted && gPspFogBlenderGate && !psp_fog_blender_selects_fog()) {
+        gPspFogNoBlender++;
+        fog2_wanted = false;
+    }
+
+    /* Die frueher noetige Ausnahme "LERP-Dreiecke nicht benebeln lassen" ist
+     * weg: seit der LERP-Zweitpass ebenfalls in gfx_flush laeuft, und dort VOR
+     * dem Nebel, stimmt die Reihenfolge von selbst. */
+    bool fog2_batched = fog2_wanted;
+    bool lerp2_batched = lerp2 && !gPspLerp2SecondPass;
+
+    if (buf_num_vert > 0 &&
+        (fog2_batched != sFogBatch || lerp2_batched != sLerp2Batch ||
+         (lerp2_batched && sLerp2BatchMix != lerp2_mix) ||
+         (fog2_batched && (sFogBatchDepthTest != rendering_state.depth_test ||
+                           sFogBatchDepthWrite != rendering_state.depth_mask)))) {
+        /* Zustandswechsel mitten im Stapel -- erst raus damit, sonst bekaemen
+         * Nebel oder LERP den Zustand des naechsten Materials. */
+        gfx_flush();
+    }
+
+    if (fog2_batched) {
+        sFogBatch = true;
+        sFogBatchDepthTest = rendering_state.depth_test;
+        sFogBatchDepthWrite = rendering_state.depth_mask;
+        sFogBatchAlphaTest = (rdp.other_mode_l & CVG_X_ALPHA) == CVG_X_ALPHA;
+        sFogBatchTextured = used_textures[0] || used_textures[1];
+    }
+    if (lerp2_batched) {
+        sLerp2Batch = true;
+        sLerp2BatchMix = lerp2_mix;
+    }
+
+    /* Die Masse der zweiten Kachel, einmal je Dreieck statt je Vertex. */
+    uint32_t tex1_width = 1, tex1_height = 1;
+    if (lerp2_batched) {
+        gfx_tile_dimensions(1, &tex1_width, &tex1_height);
+    }
+#endif
+
     size_t i;
     for (i = 0; i < clipped_vertices_num; i++) {
         buf_vbo[buf_num_vert].x = clipped_vertices[i]->x;
@@ -4395,6 +4558,21 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx) {
             buf_vbo[buf_num_vert].u = u / tex_width;
             buf_vbo[buf_num_vert].v = v / tex_height;
 #if TARGET_PSP
+            /* Dieselbe Rechnung, nur mit Kachel 1 -- das ist genau das, was
+             * der Zweitdurchgang frueher durch uv_tile erreicht hat. */
+            if (lerp2_batched) {
+                float u1 = (tex_shift_coord(clipped_vertices[i]->u, rdp.texture_tile[1].shifts) -
+                            rdp.texture_tile[1].uls * 8) / 32.0f;
+                float v1 = (tex_shift_coord(clipped_vertices[i]->v, rdp.texture_tile[1].shiftt) -
+                            rdp.texture_tile[1].ult * 8) / 32.0f;
+
+                if ((rdp.other_mode_h & (3U << G_MDSFT_TEXTFILT)) != G_TF_POINT) {
+                    u1 += 0.5f;
+                    v1 += 0.5f;
+                }
+                buf_vbo_tex1[buf_num_vert].u = u1 / tex1_width;
+                buf_vbo_tex1[buf_num_vert].v = v1 / tex1_height;
+            }
             if (psp_glow_probe && gPspGlowCapture) {
                 const float nu = u / tex_width;
                 const float nv = v / tex_height;
@@ -4697,6 +4875,14 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx) {
          * wie stark die zweite Textur beigemischt wird UND wie deckend das
          * Material an dieser Stelle ueberhaupt ist. Bei deckenden Boeden ist
          * das Ergebnis identisch zum alten festen Faktor. */
+        if (lerp2_batched) {
+            /* q = a*m, das Alpha des Zweitpasses -- aus dem MATERIALALPHA,
+             * also bevor die Gegenrechnung unten es ueberschreibt. Dieselbe
+             * Formel, die der alte Zweitdurchgang mit gPspLerp2MixApplied
+             * gerechnet hat. */
+            buf_vbo_tex1[buf_num_vert].a =
+                (uint8_t)((buf_vbo[buf_num_vert].color.a * (uint32_t)lerp2_mix) / 255u);
+        }
         if (gPspLerp2SecondPass) {
             buf_vbo[buf_num_vert].color.a =
                 (uint8_t)((buf_vbo[buf_num_vert].color.a * gPspLerp2MixApplied) / 255u);
@@ -4807,6 +4993,20 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx) {
                                  : psp_fog_vertex_alpha(clipped_vertices[i]);
         }
 #endif
+#if TARGET_PSP
+        /* Der Nebelvertex: dieselbe Position, dasselbe UV, nur fog_color und
+         * der Nebelfaktor als Alpha. KOPIERT statt neu gerechnet -- siehe den
+         * Kommentar bei buf_vbo_fog. */
+        if (sFogBatch) {
+            buf_vbo_fog[buf_num_vert] = buf_vbo[buf_num_vert];
+            buf_vbo_fog[buf_num_vert].color.r = rdp.fog_color.r;
+            buf_vbo_fog[buf_num_vert].color.g = rdp.fog_color.g;
+            buf_vbo_fog[buf_num_vert].color.b = rdp.fog_color.b;
+            buf_vbo_fog[buf_num_vert].color.a =
+                gPspFogVtxAtLoad ? clipped_vertices[i]->fog_a
+                                 : psp_fog_vertex_alpha(clipped_vertices[i]);
+        }
+#endif
         buf_num_vert++;
         buf_vbo_len += sizeof(psp_fast_t);
     }
@@ -4847,18 +5047,12 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx) {
      * gfx_lerp2_assert_texture_state() handles both edges of that flip; see its
      * own comment for why the bind and the sampler modes have to be asserted
      * outright instead of left to the pipeline's change-detection. */
-    if (lerp2 && !gPspLerp2SecondPass) {
-        gfx_flush(); /* the first pass must be in the framebuffer as the LERP's destination */
-        gfx_scegu_lerp2_blend_begin(lerp2_mix);
-        gPspLerp2SecondPass = 1;
-        gfx_lerp2_assert_texture_state();
-        gfx_sp_tri1(vtx1_idx, vtx2_idx, vtx3_idx);
-        gfx_flush();
-        gPspLerp2SecondPass = 0;
-        gfx_lerp2_assert_texture_state();
-        gfx_scegu_lerp2_blend_end();
-        gPspLerp2Draws++;
-    }
+    /* Der Pro-Dreieck-Weg ist weg -- der Zweitpass laeuft jetzt gestapelt in
+     * gfx_flush. Er kostete zwei Flushes je Dreieck: gemessen 614 LERP-Draws
+     * je Bild und damit rund 1 228 der 1 925 verbliebenen Flushes, also zwei
+     * Drittel. Am laufenden Spiel belegt, indem gPspGfxLerp2Enable auf 0
+     * gesetzt wurde: 16,3 fps mit, 20,0 fps ohne -- der gesamte Restverlust
+     * gegenueber dem 20-fps-Deckel steckte hier. */
 
     /* Fog mode 2's second pass -- see the long comment on gPspFogSecondPass
      * above psp_fog_apply. Runs AFTER the LERP block on purpose: if this
@@ -4871,36 +5065,9 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx) {
      * special case (see psp_fog_apply); skipped here to save the draw
      * instead of submitting a triangle whose every vertex would come out at
      * alpha 0 anyway. */
-    bool fog2_wanted = !gPspFogSecondPass && gPspFogMode == 2 &&
-                       (rsp.geometry_mode & G_FOG) == G_FOG &&
-                       (rsp.fog_mul != 0 || rsp.fog_offset >= 255);
-
-    /* The blender gate, counted separately so the counter measures exactly the
-     * draws this gate spares rather than every unfogged draw in the frame. */
-    if (fog2_wanted && gPspFogBlenderGate && !psp_fog_blender_selects_fog()) {
-        gPspFogNoBlender++;
-        fog2_wanted = false;
-    }
-
-    if (fog2_wanted) {
-        gfx_flush(); /* the base pass must be in the framebuffer before fog blends over it */
-        /* Der Zustand, den der Basispass gerade hinterlassen hat -- der Pass
-         * muss ihn kennen (GU_EQUAL nur bei geschriebener Tiefe) und danach
-         * genau ihn wiederherstellen. Siehe gfx_scegu_fog2_blend_begin. */
-        const bool fog2_depth_test  = rendering_state.depth_test;
-        const bool fog2_depth_write = rendering_state.depth_mask;
-        const bool fog2_alpha_test  =
-            (rdp.other_mode_l & CVG_X_ALPHA) == CVG_X_ALPHA;
-
-        gfx_scegu_fog2_blend_begin(fog2_depth_test, fog2_depth_write);
-        gPspFogSecondPass = 1;
-        gfx_sp_tri1(vtx1_idx, vtx2_idx, vtx3_idx);
-        gfx_flush();
-        gPspFogSecondPass = 0;
-        gfx_scegu_fog2_blend_end(used_textures[0] || used_textures[1],
-                                 fog2_depth_write, fog2_alpha_test);
-        gPspFog2Draws++;
-    }
+    /* Kein Nebel-Sonderweg mehr: seit auch der LERP-Zweitpass in gfx_flush
+     * laeuft, und dort vor dem Nebel, stimmt die Reihenfolge von selbst.
+     * gfx_sp_tri1 ruft sich damit nicht mehr selbst auf. */
 #endif
 }
 
