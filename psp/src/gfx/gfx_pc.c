@@ -3822,14 +3822,25 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx) {
     bool use_fog = (rdp.other_mode_l >> 30) == G_BL_CLR_FOG;
     bool texture_edge = (rdp.other_mode_l & CVG_X_ALPHA) == CVG_X_ALPHA;
     bool use_noise = (rdp.other_mode_l & G_AC_DITHER) == G_AC_DITHER;
-    
+    /* Der ZWEITE Alphatest-Fall, siehe SHADER_OPT_ALPHA_THRESHOLD in gfx_cc.h.
+     * Die Umschaltung darunter stammt aus reference/libultraship
+     * (fast/interpreter.cpp:1835): ein ausgestanztes Material, das AUCH Alpha
+     * mischt, darf nicht den harten 0x55-Schnitt bekommen -- der frisst die
+     * weichen Raender weg, und genau daran sahen Baumkronen ausgefranst aus. */
+    bool alpha_threshold = (rdp.other_mode_l & (3U << G_MDSFT_ALPHACOMPARE)) == G_AC_THRESHOLD;
+
     if (texture_edge) {
+        if (use_alpha) {
+            alpha_threshold = true;
+            texture_edge = false;
+        }
         use_alpha = true;
     }
     
     if (use_alpha) cc_id |= SHADER_OPT_ALPHA;
     if (use_fog && gDebugFogCombinerBit) cc_id |= SHADER_OPT_FOG;
     if (texture_edge) cc_id |= SHADER_OPT_TEXTURE_EDGE;
+    if (alpha_threshold) cc_id |= SHADER_OPT_ALPHA_THRESHOLD;
     if (use_noise) cc_id |= SHADER_OPT_NOISE;
     
     if (!use_alpha) {
@@ -5156,14 +5167,25 @@ static void gfx_sp_tri1_2d(uint8_t vtx1_idx, uint8_t vtx2_idx, UNUSED uint8_t vt
     bool use_fog = (rdp.other_mode_l >> 30) == G_BL_CLR_FOG;
     bool texture_edge = (rdp.other_mode_l & CVG_X_ALPHA) == CVG_X_ALPHA;
     bool use_noise = (rdp.other_mode_l & G_AC_DITHER) == G_AC_DITHER;
-    
+    /* Der ZWEITE Alphatest-Fall, siehe SHADER_OPT_ALPHA_THRESHOLD in gfx_cc.h.
+     * Die Umschaltung darunter stammt aus reference/libultraship
+     * (fast/interpreter.cpp:1835): ein ausgestanztes Material, das AUCH Alpha
+     * mischt, darf nicht den harten 0x55-Schnitt bekommen -- der frisst die
+     * weichen Raender weg, und genau daran sahen Baumkronen ausgefranst aus. */
+    bool alpha_threshold = (rdp.other_mode_l & (3U << G_MDSFT_ALPHACOMPARE)) == G_AC_THRESHOLD;
+
     if (texture_edge) {
+        if (use_alpha) {
+            alpha_threshold = true;
+            texture_edge = false;
+        }
         use_alpha = true;
     }
     
     if (use_alpha) cc_id |= SHADER_OPT_ALPHA;
     if (use_fog && gDebugFogCombinerBit) cc_id |= SHADER_OPT_FOG;
     if (texture_edge) cc_id |= SHADER_OPT_TEXTURE_EDGE;
+    if (alpha_threshold) cc_id |= SHADER_OPT_ALPHA_THRESHOLD;
     if (use_noise) cc_id |= SHADER_OPT_NOISE;
     
     if (!use_alpha) {
@@ -5456,7 +5478,49 @@ static void gfx_calc_and_set_viewport(const Vp_t *viewport) {
     rdp.viewport_or_scissor_changed = true;
 }
 
+#if TARGET_PSP
+/* Verworfene G_MOVEMEM-Datenzeiger. Siehe den Waechter darunter. */
+unsigned int gPspGfxBadMovemem;
+unsigned int gPspGfxBadMovememLast;
+#endif
+
 static void gfx_sp_movemem(uint8_t index, uint8_t offset, const void* data) {
+#if TARGET_PSP
+    /* DIE DATENZEIGER IM INNEREN, nicht nur der Displaylisten-Cursor.
+     *
+     * Absturz 2026-09-08, mit voller Aufrufkette:
+     *
+     *     Invalid Memory Access, Read Word at 0x304D5E48 (sz 4)
+     *     PC gfx_run_dl+0xaa4 <- gfx_run <- Graph_TaskSet00 <- Graph_Update
+     *
+     * Der Befehl dort ist `lwl t0, 0x3(a1)`, davor die Rechnung
+     * `offset / 24 - 2` mit Bereichspruefung gegen MAX_LIGHTS -- also genau
+     * der G_MV_LIGHT-Zweig hier, beim Kopieren einer Light_t aus `data`.
+     *
+     * PspGfxDlCursorIsSafe prueft nur den CURSOR beim Eintritt in gfx_run_dl.
+     * Die Zeiger, die im Inneren aus seg_addr() fallen, waren ungeprueft --
+     * und ein nicht aufloesbares Segment liefert dort eine wilde Adresse.
+     * Unter PPSSPP ist das ein Absturzbildschirm, auf echter Hardware ein
+     * Lesezugriff in Kernelspeicher, bei dem die Konsole ausgeht.
+     *
+     * Dieselbe Schranke wie beim Cursor: Nutzerpartition 0x08800000 bis
+     * 0x0C000000. Verwerfen statt folgen -- die Folge ist eine Lichtquelle,
+     * die ihren alten Wert behaelt, statt eines toten Geraets. Der Zaehler
+     * sagt beim Nachsehen, ob es ueberhaupt vorkommt und wohin gezeigt wurde.
+     *
+     * (reference/oot-psp-z2442 geht weiter und prueft die Herkunft gegen ein
+     * Verzeichnis bekannter Asset-Bereiche; das ist die teurere Haelfte und
+     * hier bewusst nicht nachgebaut -- siehe PspGfxDlCursorIsSafe.) */
+    {
+        uintptr_t a = (uintptr_t)data;
+
+        if (a < 0x08800000U || a >= 0x0C000000U) {
+            ++gPspGfxBadMovemem;
+            gPspGfxBadMovememLast = (unsigned int)a;
+            return;
+        }
+    }
+#endif
     switch (index) {
         case G_MV_VIEWPORT:
             gfx_calc_and_set_viewport((const Vp_t *) data);

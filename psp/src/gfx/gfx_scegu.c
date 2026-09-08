@@ -965,6 +965,16 @@ static void gfx_scegu_apply_shader(struct ShaderProgram *prg) {
          * is what leaves foliage, gratings and fences their shape. */
         sceGuEnable(GU_ALPHA_TEST);
         sceGuAlphaFunc(GU_GREATER, 0x55, 0xff);
+    } else if (prg->shader_id & SHADER_OPT_ALPHA_THRESHOLD) {
+        /* G_AC_THRESHOLD, und ausgestanzte Materialien, die AUCH Alpha
+         * mischen (die Umschaltung steht in gfx_pc.c, aus libultraship):
+         * NUR echte Nulltexel sind Loecher. Alles darueber bleibt und darf
+         * weich auslaufen -- der harte 0x55-Schnitt hat hier die Raender
+         * weggefressen (Baumkronen) und frueher schon die Waldfeen-Partikel,
+         * deren Alpha zwischen 0 und 100 pendelt (siehe gDebugAlphaTest).
+         * Gleicher Wert wie reference/oot-psp-z2442, gfx_scegu.c:1298. */
+        sceGuEnable(GU_ALPHA_TEST);
+        sceGuAlphaFunc(GU_GREATER, 0, 0xff);
     } else {
         sceGuDisable(GU_ALPHA_TEST);
     }
